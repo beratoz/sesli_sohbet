@@ -1,0 +1,40 @@
+# Kendi iroh-relay sunucumuzun yapılandırması (iroh-relay 1.0.x).
+# Kurulum ve açıklama: relay/README.md
+#
+# Değiştirmeniz gereken iki satır: `hostname` ve `contact`.
+
+# Ses taşıyan relay hizmeti açık.
+enable_relay = true
+
+# HTTP: Let's Encrypt doğrulaması ve "captive portal" denetimi için (TCP 80).
+http_bind_addr = "[::]:80"
+
+# QUIC adres keşfi (QAD): istemcilerin dış adreslerini öğrenmesi, delik açmaya
+# (hole punching) yardım eder. UDP 7842 açık olmalı.
+enable_quic_addr_discovery = true
+
+# Metrikler yalnızca sunucunun kendisinden okunabilsin.
+enable_metrics = true
+metrics_bind_addr = "127.0.0.1:9090"
+
+[tls]
+# Sertifika Let's Encrypt'ten kendiliğinden alınır ve yenilenir.
+cert_mode = "LetsEncrypt"
+hostname = "relay.ORNEK-ALAN.com"
+contact = "yonetici@ORNEK-ALAN.com"
+# Sertifikaların saklandığı yer (systemd servisi bu dizini oluşturur).
+cert_dir = "/var/lib/iroh-relay/certs"
+https_bind_addr = "[::]:443"
+quic_bind_addr = "[::]:7842"
+
+[limits]
+# Saniyede kabul edilen yeni bağlantı (kötüye kullanıma karşı).
+accept_conn_limit = 20.0
+accept_conn_burst = 50
+
+[limits.client.rx]
+# Bir istemcinin relay'e saniyede gönderebileceği veri. Ses: Opus 48 kbps + başlıklar
+# ≈ 8 KB/sn ve eş başına bir kopya; 10 kişilik bir odada 9 kopya ≈ 72 KB/sn. 128 KiB/sn
+# bunu rahat karşılar, dosya aktarmaya kalkışanı ise yavaşlatır.
+bytes_per_second = 131072
+max_burst_bytes = 262144

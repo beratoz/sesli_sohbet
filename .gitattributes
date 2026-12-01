@@ -1,0 +1,5 @@
+# Metin dosyaları depoda LF olarak saklanır.
+* text=auto
+# Ses test verileri ikili dosyadır; satır sonu dönüşümü uygulanmasın.
+*.pcm binary
+*.wav binary

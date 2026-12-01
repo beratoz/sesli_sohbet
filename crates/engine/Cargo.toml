@@ -1,0 +1,35 @@
+[package]
+name = "engine"
+description = "Ses ve ağ motoru: parçaları birleştirir (kontrol düzlemi, ses hattı) ve komut/olay API'si sunar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+proto.workspace = true
+room.workspace = true
+discovery.workspace = true
+net.workspace = true
+jitter.workspace = true
+mixer.workspace = true
+codec.workspace = true
+audio-dsp.workspace = true
+audio-io.workspace = true
+
+anyhow.workspace = true
+iroh.workspace = true
+serde.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+iroh = { workspace = true, features = ["test-utils"] }
+tracing-subscriber.workspace = true
+# Yalnızca examples/ (loopback, ping) için
+opus.workspace = true
+bytes.workspace = true
+cpal.workspace = true
+rtrb.workspace = true

@@ -1,0 +1,36 @@
+Bu proje, aşağıdaki açık kaynak projenin kodunu temel alır:
+
+  tincan (tincan-cli) v0.4.1
+  https://github.com/bilalyazicioglu/tincan-cli
+  Copyright (c) 2026 Ahmet Bilal Yazıcıoğlu
+  MIT Lisansı — tam metin: LICENSE-tincan-MIT
+
+crates/ altındaki ses ve ağ kodunun (engine, cli ve ondan ayrılan crate'ler) ilk hâli tincan v0.4.1'den
+(commit 0b130e92404591cb2dcb169422cf1caca53700bf) alınmış, ardından bu projenin
+mimarisine (MIMARI.md) göre yeniden düzenlenmiştir.
+
+--------------------------------------------------------------------------------
+
+Ses işleme (yüksek geçiren filtre, AGC2, AEC3) için kullanılan kütüphane:
+
+  sonora 0.3 (WebRTC ses işlemenin saf Rust portu)
+  https://github.com/dignifiedquire/sonora
+  Copyright (c) 2011, The WebRTC Project Authors.
+  Copyright (c) 2016, Arun Raghavan and contributors.
+  Copyright (c) 2026, dignifiedquire.
+  BSD 3-Clause Lisansı — tam metin: LICENSE-webrtc-sonora-BSD3
+
+crates/audio-dsp/tests/resources/speech_16k.pcm, WebRTC'nin RNN VAD test kaydından
+(sonora-agc2 0.3.0, tests/resources/rnn_vad/samples.pcm) alınmış 3,1 saniyelik bir
+parçadır; 48 kHz'den 16 kHz'e indirilmiştir. Aynı BSD 3-Clause lisansı geçerlidir.
+
+--------------------------------------------------------------------------------
+
+Pencere arayüzü:
+
+  Slint 1.x — https://slint.dev
+  Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0 ile
+  kullanılır. Bu lisansın istediği atıf, uygulamanın "Hakkında" sekmesinde
+  (AboutSlint) gösterilir.
+
+Tepsi simgesi: tray-icon (MIT OR Apache-2.0), https://github.com/tauri-apps/tray-icon

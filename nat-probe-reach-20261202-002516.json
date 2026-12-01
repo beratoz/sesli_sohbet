@@ -1,0 +1,48 @@
+{
+  "tool": "nat-probe reach",
+  "version": "0.1.0",
+  "timestamp": "2026-12-02T00:25:16.011934700+03:00",
+  "isp": null,
+  "relay_connected": true,
+  "relay_connect_ms": 214,
+  "net_report_ready": true,
+  "udp_v4": false,
+  "udp_v6": false,
+  "symmetric_nat": null,
+  "captive_portal": null,
+  "nat": "bilinmiyor",
+  "cgnat": null,
+  "relay_latency_ms": [
+    {
+      "relay": "http://[::1]:3340/",
+      "probe": "Https",
+      "ms": 0
+    }
+  ],
+  "services": [
+    {
+      "host": "dns.iroh.link",
+      "dns_ok": true,
+      "tcp443_ok": true,
+      "ms": 42
+    },
+    {
+      "host": "euc1-1.relay.n0.iroh.link",
+      "dns_ok": true,
+      "tcp443_ok": true,
+      "ms": 45
+    },
+    {
+      "host": "workers.dev",
+      "dns_ok": true,
+      "tcp443_ok": true,
+      "ms": 38
+    },
+    {
+      "host": "cloudflare.com",
+      "dns_ok": true,
+      "tcp443_ok": true,
+      "ms": 40
+    }
+  ]
+}

@@ -1,0 +1,379 @@
+// Pencere arayüzü (Türkçe). Motor tepside çalışır; bu pencere gerektiğinde açılır.
+// Slint royalty-free 2.0 lisansıyla kullanılıyor: "Hakkında" sekmesindeki AboutSlint
+// bu lisansın istediği atıftır.
+
+import { Button, LineEdit, Slider, CheckBox, ComboBox, ScrollView, ListView, TabWidget,
+    AboutSlint, VerticalBox, HorizontalBox, GroupBox, Palette } from "std-widgets.slint";
+
+export struct PeerRow {
+    id: string,
+    name: string,
+    me: bool,
+    speaking: bool,
+    level: int,       // 0..4
+    muted: bool,
+    deafened: bool,
+    afk: bool,
+    volume: float,    // 0..2 (1 = değişmemiş)
+}
+
+export struct ChannelRow {
+    name: string,
+    current: bool,
+    members: [PeerRow],
+}
+
+export struct ChatRow {
+    who: string,
+    text: string,
+    notice: bool,
+}
+
+component SpeakingDot inherits Rectangle {
+    in property <bool> speaking;
+    in property <bool> muted;
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background: muted ? #a33 : speaking ? #3c6 : #555;
+    animate background { duration: 80ms; }
+}
+
+component PeerLine inherits Rectangle {
+    in property <PeerRow> peer;
+    callback volume-changed(float);
+    callback silence-toggled();
+    height: 34px;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 6px;
+        spacing: 8px;
+        alignment: stretch;
+        SpeakingDot {
+            y: (parent.height - self.height) / 2;
+            speaking: peer.speaking;
+            muted: peer.muted;
+        }
+        Text {
+            text: peer.name + (peer.me ? " (sen)" : "") + (peer.deafened ? "  🔇" : peer.muted ? "  🎙✕" : "") + (peer.afk ? "  (uzakta)" : "");
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+            font-weight: peer.speaking ? 700 : 400;
+        }
+        if !peer.me: Slider {
+            width: 110px;
+            minimum: 0;
+            maximum: 2;
+            value: peer.volume;
+            changed(v) => { root.volume-changed(v); }
+        }
+        if !peer.me: Button {
+            text: peer.volume == 0 ? "Aç" : "Sustur";
+            width: 70px;
+            clicked => { root.silence-toggled(); }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "uygulama";
+    preferred-width: 820px;
+    preferred-height: 560px;
+    min-width: 640px;
+    min-height: 420px;
+
+    // 0: giriş, 1: bağlanıyor, 2: oda
+    in-out property <int> screen: 0;
+    in-out property <string> nickname;
+    in property <string> status;
+    in property <string> error;
+
+    in property <string> room-title;
+    in property <string> invite-code;
+    in property <string> passphrase;
+    in property <[ChannelRow]> channels;
+    in property <[ChatRow]> chat;
+    in property <string> chat-channel;
+    in property <bool> muted;
+    in property <bool> deafened;
+    in property <bool> ptt-active;
+    in property <string> link-text;
+    in property <string> voice-error;
+
+    // Ayarlar
+    in-out property <string> ptt-key;
+    in-out property <int> ptt-release-ms: 150;
+    in-out property <int> profile-index: 0;
+    in-out property <bool> agc: true;
+    in-out property <bool> echo-cancel: false;
+    in-out property <bool> denoise: true;
+    in-out property <string> relays;
+    in-out property <bool> use-n0-relays: true;
+    in property <string> settings-status;
+
+    callback host(string /* oda adı */, string /* takma ad */);
+    callback join(string /* kod ya da ad */, string /* parola */, string /* takma ad */);
+    callback switch-channel(int);
+    callback send-chat(string);
+    callback toggle-mute();
+    callback toggle-deafen();
+    callback set-volume(string /* peer id */, float);
+    callback toggle-silence(string /* peer id */);
+    callback leave();
+    callback apply-settings();
+
+    TabWidget {
+        Tab {
+            title: root.screen == 2 ? "Oda" : "Bağlan";
+
+            // ── Giriş ─────────────────────────────────────────────────────────
+            if root.screen == 0 || root.screen == 1: VerticalBox {
+                alignment: start;
+                padding: 16px;
+                spacing: 12px;
+                HorizontalBox {
+                    padding: 0;
+                    Text { text: "Takma ad"; vertical-alignment: center; width: 90px; }
+                    nick := LineEdit {
+                        text <=> root.nickname;
+                        placeholder-text: "Arkadaşlarının göreceği ad";
+                    }
+                }
+                HorizontalBox {
+                    padding: 0;
+                    spacing: 12px;
+                    GroupBox {
+                        title: "Oda aç";
+                        VerticalBox {
+                            Text {
+                                text: "Oda adı verirsen bir parola üretilir; arkadaşların ad + parola ile katılır. Boş bırakırsan bir davet kodu çıkar.";
+                                wrap: word-wrap;
+                                color: #999;
+                            }
+                            room-name := LineEdit { placeholder-text: "Oda adı (isteğe bağlı)"; }
+                            Button {
+                                text: "Oda aç";
+                                primary: true;
+                                enabled: root.screen == 0;
+                                clicked => { root.host(room-name.text, root.nickname); }
+                            }
+                        }
+                    }
+                    GroupBox {
+                        title: "Katıl";
+                        VerticalBox {
+                            target := LineEdit { placeholder-text: "Davet kodu ya da oda adı"; }
+                            pass := LineEdit { placeholder-text: "Parola (adla katılırken)"; }
+                            Button {
+                                text: "Katıl";
+                                primary: true;
+                                enabled: root.screen == 0 && target.text != "";
+                                clicked => { root.join(target.text, pass.text, root.nickname); }
+                            }
+                        }
+                    }
+                }
+                Text { text: root.status; color: #8ab; wrap: word-wrap; }
+                Text { text: root.error; color: #e66; wrap: word-wrap; }
+            }
+
+            // ── Oda ───────────────────────────────────────────────────────────
+            if root.screen == 2: VerticalBox {
+                padding: 10px;
+                spacing: 8px;
+
+                // Davet bilgisi
+                HorizontalBox {
+                    padding: 0;
+                    spacing: 8px;
+                    Text {
+                        text: root.room-title;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    invite := LineEdit {
+                        read-only: true;
+                        text: root.passphrase == "" ? root.invite-code : root.invite-code + "  ·  parola: " + root.passphrase;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Kopyala";
+                        clicked => {
+                            invite.select-all();
+                            invite.copy();
+                        }
+                    }
+                }
+
+                HorizontalBox {
+                    padding: 0;
+                    spacing: 10px;
+                    vertical-stretch: 1;
+
+                    // Kanallar ve kişiler
+                    ScrollView {
+                        width: 420px;
+                        VerticalLayout {
+                            alignment: start;
+                            for ch[ci] in root.channels: VerticalLayout {
+                                Rectangle {
+                                    height: 32px;
+                                    background: ch.current ? #2a4a6a : ta.has-hover ? #333 : transparent;
+                                    border-radius: 4px;
+                                    ta := TouchArea { clicked => { root.switch-channel(ci); } }
+                                    Text {
+                                        x: 8px;
+                                        text: "🔊 " + ch.name + (ch.current ? "" : "  (katılmak için tıkla)");
+                                        vertical-alignment: center;
+                                        height: parent.height;
+                                        font-weight: ch.current ? 700 : 400;
+                                    }
+                                }
+                                for p in ch.members: PeerLine {
+                                    peer: p;
+                                    volume-changed(v) => { root.set-volume(p.id, v); }
+                                    silence-toggled => { root.toggle-silence(p.id); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Sohbet
+                    VerticalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 1;
+                        Text { text: "# " + root.chat-channel; color: #999; }
+                        ListView {
+                            vertical-stretch: 1;
+                            for line in root.chat: Text {
+                                text: line.notice ? "· " + line.text : line.who + ": " + line.text;
+                                color: line.notice ? #999 : Palette.foreground;
+                                wrap: word-wrap;
+                            }
+                        }
+                        message := LineEdit {
+                            placeholder-text: "Mesaj yaz, Enter ile gönder";
+                            accepted(text) => {
+                                root.send-chat(text);
+                                self.text = "";
+                            }
+                        }
+                    }
+                }
+
+                // Alt çubuk
+                HorizontalBox {
+                    padding: 0;
+                    spacing: 8px;
+                    Button {
+                        text: root.muted ? "🎙 Mikrofon kapalı" : "🎙 Mikrofon açık";
+                        checkable: true;
+                        checked: root.muted;
+                        clicked => { root.toggle-mute(); }
+                    }
+                    Button {
+                        text: root.deafened ? "🎧 Kulaklık kapalı" : "🎧 Kulaklık açık";
+                        checkable: true;
+                        checked: root.deafened;
+                        clicked => { root.toggle-deafen(); }
+                    }
+                    Text {
+                        text: root.ptt-key == "" ? "Mikrofon sürekli açık (sesle etkinleşir)" : root.ptt-active ? "● Konuşuyorsun (" + root.ptt-key + ")" : "Konuşmak için " + root.ptt-key + " basılı tut";
+                        color: root.ptt-active ? #3c6 : #999;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Text { text: root.link-text; color: #999; vertical-alignment: center; }
+                    Button { text: "Ayrıl"; clicked => { root.leave(); } }
+                }
+                if root.voice-error != "": Text {
+                    text: "Ses açılamadı, yalnızca yazışma: " + root.voice-error;
+                    color: #e66;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Tab {
+            title: "Ayarlar";
+            VerticalBox {
+                alignment: start;
+                padding: 16px;
+                spacing: 10px;
+                HorizontalBox {
+                    padding: 0;
+                    Text { text: "Bas-konuş tuşu"; vertical-alignment: center; width: 170px; }
+                    LineEdit {
+                        text <=> root.ptt-key;
+                        placeholder-text: "Boş: sürekli açık. Örn. Mouse4, Mouse5, F13, CapsLock, V";
+                    }
+                }
+                HorizontalBox {
+                    padding: 0;
+                    Text { text: "Bırakma gecikmesi"; vertical-alignment: center; width: 170px; }
+                    Slider {
+                        minimum: 0;
+                        maximum: 500;
+                        value: root.ptt-release-ms;
+                        changed(v) => { root.ptt-release-ms = round(v / 10) * 10; }
+                    }
+                    Text { text: root.ptt-release-ms + " ms"; vertical-alignment: center; width: 60px; }
+                }
+                HorizontalBox {
+                    padding: 0;
+                    Text { text: "Ses profili"; vertical-alignment: center; width: 170px; }
+                    ComboBox {
+                        model: ["Normal (10 ms, 48 kbps)", "Ultra (LAN, en düşük gecikme)", "Güvenli (20 ms, kötü hatlar)"];
+                        current-index <=> root.profile-index;
+                    }
+                }
+                CheckBox { text: "Gürültü bastırma (RNNoise)"; checked <=> root.denoise; }
+                CheckBox { text: "Otomatik mikrofon kazancı"; checked <=> root.agc; }
+                CheckBox { text: "Yankı iptali (kulaklık yerine hoparlör kullanıyorsan)"; checked <=> root.echo-cancel; }
+                HorizontalBox {
+                    padding: 0;
+                    Text { text: "Relay sunucuları"; vertical-alignment: center; width: 170px; }
+                    LineEdit {
+                        text <=> root.relays;
+                        placeholder-text: "Boş: n0 genel relay'leri. Örn. relay.ornekalan.com";
+                    }
+                }
+                CheckBox { text: "n0 genel relay'lerini yedek olarak kullan"; checked <=> root.use-n0-relays; }
+                Text {
+                    text: "Relay, doğrudan bağlanamayan iki kişinin sesini taşır. Kendi relay'in yakınsa (İstanbul) kendiliğinden o seçilir. Değişiklik bir sonraki odada geçerli olur.";
+                    wrap: word-wrap;
+                    color: #999;
+                }
+                HorizontalBox {
+                    padding: 0;
+                    Button {
+                        text: "Kaydet ve uygula";
+                        primary: true;
+                        clicked => { root.apply-settings(); }
+                    }
+                    Text { text: root.settings-status; vertical-alignment: center; color: #8ab; }
+                }
+                Text {
+                    text: "Oyun yönetici olarak çalışıyorsa ve bas-konuş tuşu tepki vermiyorsa bu uygulamayı da yönetici olarak çalıştır.";
+                    wrap: word-wrap;
+                    color: #999;
+                }
+            }
+        }
+
+        Tab {
+            title: "Hakkında";
+            VerticalBox {
+                alignment: start;
+                padding: 16px;
+                Text {
+                    text: "Arkadaş grupları için açık kaynaklı, sunucusuz sesli sohbet. Odayı açan kişi koordinatördür; ses katılımcılar arasında doğrudan akar.\n\nLisans: MIT OR Apache-2.0. tincan (MIT), Opus, RNNoise ve sonora/WebRTC (BSD-3) üzerine kuruludur; ayrıntılar NOTICE dosyasında.";
+                    wrap: word-wrap;
+                }
+                AboutSlint { }
+            }
+        }
+    }
+}

@@ -1,0 +1,83 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/proto",
+    "crates/room",
+    "crates/discovery",
+    "crates/net",
+    "crates/jitter",
+    "crates/mixer",
+    "crates/codec",
+    "crates/audio-dsp",
+    "crates/audio-io",
+    "crates/hotkey",
+    "crates/app",
+    "crates/engine",
+    "crates/cli",
+    "tools/nat-probe",
+    "tools/loopback-latency",
+]
+exclude = ["third_party"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# İç crate'ler (MIMARI.md §12)
+proto = { path = "crates/proto" }
+room = { path = "crates/room" }
+discovery = { path = "crates/discovery" }
+net = { path = "crates/net" }
+jitter = { path = "crates/jitter" }
+mixer = { path = "crates/mixer" }
+codec = { path = "crates/codec" }
+audio-dsp = { path = "crates/audio-dsp" }
+audio-io = { path = "crates/audio-io" }
+hotkey = { path = "crates/hotkey" }
+engine = { path = "crates/engine" }
+
+anyhow = "1.0.104"
+argon2 = "0.5.3"
+# Opus: opus 0.4 → opusic-sys (libopus gömülü derlenir). audiopus 2021'den beri bakımsızdı (MIMARI.md §13).
+opus = "0.4.0"
+blake2 = "0.10.6"
+bytes = "1.12.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.6.6", features = ["derive"] }
+clap_complete = "4.6"
+cpal = "0.18.1"
+crossterm = "0.29.0"
+data-encoding = "2.11.1"
+iroh = "1"
+libc = "0.2.189"
+n0-future = "0.3.2"
+nnnoiseless = { version = "0.5.2", default-features = false }
+postcard = { version = "1.1.3", features = ["use-std"] }
+rand = "0.10.2"
+ratatui = "0.30.2"
+rtrb = "0.3.4"
+# WebRTC ses işleme (AGC2, AEC3, HPF), saf Rust, BSD-3 (MIMARI.md §9.6)
+sonora = "0.3.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"
+subtle = "2.6.1"
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "signal", "time", "net"] }
+toml = "0.8"
+tracing = "0.1.44"
+windows-sys = "0.61.2"
+# Arayüz: Slint (royalty-free 2.0 lisansı; atıf "Hakkında"da), yazılım render (MIMARI.md §11.2)
+slint = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }
+slint-build = "1"
+tray-icon = "0.26"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+# Argon2 debug derlemede çok yavaş; yalnızca o paketi optimize et (tincan'dan).
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.release]
+debug = false

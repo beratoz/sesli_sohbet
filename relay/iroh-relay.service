@@ -1,0 +1,40 @@
+# systemd servisi: /etc/systemd/system/iroh-relay.service
+# Kurulum: relay/README.md
+[Unit]
+Description=iroh-relay (sesli sohbet relay sunucusu)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/iroh-relay --config-path /etc/iroh-relay/iroh-relay.toml
+Restart=always
+RestartSec=5
+
+# Ayrı, ayrıcalıksız bir kullanıcıyla çalışır; yalnızca 80/443 portlarına bağlanma
+# yetkisi verilir.
+DynamicUser=yes
+StateDirectory=iroh-relay
+WorkingDirectory=/var/lib/iroh-relay
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+
+# Sertleştirme
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+
+# Küçük bir VPS'te belleği sınırla (normalde birkaç on MB kullanır).
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

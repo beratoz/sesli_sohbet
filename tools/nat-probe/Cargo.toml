@@ -1,0 +1,18 @@
+[package]
+name = "nat-probe"
+version = "0.1.0"
+description = "Faz 0: iki makine arasında doğrudan bağlantı oranı, RTT ve servis erişilebilirliği ölçümü"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+clap.workspace = true
+iroh = { workspace = true, features = ["unstable-net-report"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

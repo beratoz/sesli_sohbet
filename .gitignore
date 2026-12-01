@@ -1,0 +1,9 @@
+/target/
+**/target/
+/third_party/
+*.pdb
+*.log
+.env
+.claude/settings.local.json
+# Ölçüm ham verileri (özet tablolar docs/measurements altında commit'lenir)
+docs/measurements/raw/
