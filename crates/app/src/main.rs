@@ -1,29 +1,116 @@
 //! Masaüstü uygulaması: tepside çalışan motor + gerektiğinde açılan pencere
 //! (MIMARI.md §11, ADR-008).
 //!
-//! - Ana iş parçacığı Slint olay döngüsünü ve tepsi simgesini çalıştırır.
-//! - Ağ ve ses, iki iş parçacıklı bir tokio çalışma zamanındaki tek bir denetleyici
-//!   görevinde (`controller`) yaşar.
+//! - Pencere Tauri 2 ile, arayüz `ui/` altındaki düz HTML/CSS/JS ile çizilir (npm yok).
+//! - Ağ ve ses, iki iş parçacıklı tokio çalışma zamanındaki tek bir denetleyici
+//!   görevinde (`controller`) yaşar. Arayüz komutları `Msg` olarak oraya gider;
+//!   denetleyici gösterilecek hâli (`View`) "view" olayıyla geri yollar.
 //! - Pencereyi kapatmak uygulamayı kapatmaz; tepsiye küçültür. Çıkış tepsi menüsünden.
 
 // Sürüm derlemesinde konsol penceresi açılmasın.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod controller;
-mod tray;
 
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use anyhow::{Context, Result};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tokio::sync::{mpsc, watch};
 
-use controller::{Controller, Msg, Settings, View};
-use engine::audio::Profile;
-use tray::TrayAction;
+use controller::{Controller, Msg, Settings, SettingsDto, View};
 
-slint::include_modules!();
+/// Arayüze en fazla bu sıklıkta görünüm gönderilir (saniyede ~30). Konuşma göstergesi
+/// ve düzey çubukları sık değişir; her değişikliği ayrı ayrı göndermek boşa iş.
+const VIEW_INTERVAL: Duration = Duration::from_millis(33);
 
-fn main() -> Result<()> {
+/// Komutların denetleyiciye ulaştığı kanal ve son gönderilen görünüm.
+struct Bridge {
+    tx: mpsc::UnboundedSender<Msg>,
+    last_view: Arc<Mutex<View>>,
+}
+
+impl Bridge {
+    fn send(&self, msg: Msg) {
+        let _ = self.tx.send(msg);
+    }
+}
+
+// ── Arayüzün çağırdığı komutlar ─────────────────────────────────────────────────
+
+#[tauri::command]
+fn host(bridge: State<Bridge>, room: String, nickname: String) {
+    bridge.send(Msg::Host { room, nickname });
+}
+
+#[tauri::command]
+fn join(bridge: State<Bridge>, target: String, passphrase: String, nickname: String) {
+    bridge.send(Msg::Join {
+        target,
+        passphrase,
+        nickname,
+    });
+}
+
+#[tauri::command]
+fn switch_channel(bridge: State<Bridge>, index: usize) {
+    bridge.send(Msg::SwitchChannel(index));
+}
+
+#[tauri::command]
+fn send_chat(bridge: State<Bridge>, text: String) {
+    bridge.send(Msg::Chat(text));
+}
+
+#[tauri::command]
+fn toggle_mute(bridge: State<Bridge>) {
+    bridge.send(Msg::ToggleMute);
+}
+
+#[tauri::command]
+fn toggle_deafen(bridge: State<Bridge>) {
+    bridge.send(Msg::ToggleDeafen);
+}
+
+#[tauri::command]
+fn set_volume(bridge: State<Bridge>, id: String, volume: f32) {
+    bridge.send(Msg::Volume(id, volume));
+}
+
+#[tauri::command]
+fn toggle_silence(bridge: State<Bridge>, id: String) {
+    bridge.send(Msg::ToggleSilence(id));
+}
+
+#[tauri::command]
+fn leave(bridge: State<Bridge>) {
+    bridge.send(Msg::Leave);
+}
+
+#[tauri::command]
+fn get_settings() -> SettingsDto {
+    SettingsDto::from(&Settings::load())
+}
+
+#[tauri::command]
+fn apply_settings(bridge: State<Bridge>, settings: SettingsDto) {
+    bridge.send(Msg::Settings(settings.into()));
+}
+
+/// Arayüz yüklendiğinde son hâli ister: olay dinleyicisi kurulmadan önce gönderilmiş
+/// bir görünüm kaçırılmasın.
+#[tauri::command]
+fn current_view(bridge: State<Bridge>) -> View {
+    bridge
+        .last_view
+        .lock()
+        .map(|v| v.clone())
+        .unwrap_or_default()
+}
+
+fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -32,210 +119,136 @@ fn main() -> Result<()> {
         .init();
 
     // İki çalışan iş parçacığı yeter: işin çoğu ses hattının kendi görevleri ve ağ;
-    // daha fazlası yalnızca bellek (her biri kendi yığınıyla) harcar.
+    // daha fazlası yalnızca bellek harcar. Tauri de aynı çalışma zamanını kullanır.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .thread_name("motor")
         .enable_all()
         .build()
-        .context("tokio çalışma zamanı başlatılamadı")?;
+        .expect("tokio çalışma zamanı başlatılamadı");
+    tauri::async_runtime::set(runtime.handle().clone());
 
-    let ui = AppWindow::new().context("pencere oluşturulamadı")?;
-    let settings = Settings::load();
-    show_settings(&ui, &settings);
+    let (msg_tx, msg_rx) = mpsc::unbounded_channel::<Msg>();
+    let last_view = Arc::new(Mutex::new(View::default()));
 
-    let (msg_tx, msg_rx) = tokio::sync::mpsc::unbounded_channel::<Msg>();
+    tauri::Builder::default()
+        .manage(Bridge {
+            tx: msg_tx.clone(),
+            last_view: last_view.clone(),
+        })
+        .invoke_handler(tauri::generate_handler![
+            host,
+            join,
+            switch_channel,
+            send_chat,
+            toggle_mute,
+            toggle_deafen,
+            set_volume,
+            toggle_silence,
+            leave,
+            get_settings,
+            apply_settings,
+            current_view,
+        ])
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            start_controller(&handle, msg_tx.clone(), msg_rx, last_view);
+            install_tray(&handle, msg_tx)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Kapatma düğmesi pencereyi gizler; motor tepside çalışmaya devam eder.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("uygulama başlatılamadı");
+}
 
-    // Denetleyici → arayüz: gösterilecek hâl, arayüz iş parçacığında uygulanır.
-    let weak = ui.as_weak();
+/// Denetleyiciyi ve görünüm yayıncısını başlatır.
+fn start_controller(
+    app: &AppHandle,
+    msg_tx: mpsc::UnboundedSender<Msg>,
+    msg_rx: mpsc::UnboundedReceiver<Msg>,
+    last_view: Arc<Mutex<View>>,
+) {
+    // Denetleyici → watch kanalı → yayıncı: arka arkaya gelen görünümler birleşir,
+    // arayüze saniyede en fazla ~30 kez ve yalnızca değiştiğinde gider.
+    let (view_tx, mut view_rx) = watch::channel(View::default());
     let publish = move |view: View| {
-        let weak = weak.clone();
-        let _ = slint::invoke_from_event_loop(move || {
-            if let Some(ui) = weak.upgrade() {
-                apply_view(&ui, view);
+        view_tx.send_if_modified(|current| {
+            if *current == view {
+                false
+            } else {
+                *current = view;
+                true
             }
         });
     };
-    let quit = || {
-        let _ = slint::invoke_from_event_loop(|| {
-            let _ = slint::quit_event_loop();
-        });
-    };
-    let controller = Controller::new(settings, msg_tx.clone(), publish, quit);
-    runtime.spawn(controller.run(msg_rx));
+    let quit_handle = app.clone();
+    let quit = move || quit_handle.exit(0);
 
-    wire_callbacks(&ui, &msg_tx);
+    let controller = Controller::new(Settings::load(), msg_tx, publish, quit);
+    tauri::async_runtime::spawn(controller.run(msg_rx));
 
-    // Kapatma düğmesi pencereyi gizler; motor tepside çalışmaya devam eder.
-    ui.window()
-        .on_close_requested(|| slint::CloseRequestResponse::HideWindow);
-
-    let weak = ui.as_weak();
-    let tray_tx = msg_tx.clone();
-    let _tray = tray::install(move |action| match action {
-        TrayAction::Show => {
-            let weak = weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = weak.upgrade() {
-                    let _ = ui.show();
-                }
-            });
-        }
-        TrayAction::ToggleMute => {
-            let _ = tray_tx.send(Msg::ToggleMute);
-        }
-        TrayAction::Quit => {
-            let _ = tray_tx.send(Msg::Quit);
+    let emitter = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while view_rx.changed().await.is_ok() {
+            let view = view_rx.borrow_and_update().clone();
+            if let Ok(mut last) = last_view.lock() {
+                *last = view.clone();
+            }
+            let _ = emitter.emit("view", view);
+            tokio::time::sleep(VIEW_INTERVAL).await;
         }
     });
-    if let Err(err) = &_tray {
-        // Tepsi yoksa pencere gizlenince geri getirilemez: kapatmak çıkmak demek olsun.
-        tracing::warn!("tepsi simgesi yok, pencereyi kapatmak uygulamayı kapatır: {err:#}");
-        let tx = msg_tx.clone();
-        ui.window().on_close_requested(move || {
-            let _ = tx.send(Msg::Quit);
-            slint::CloseRequestResponse::HideWindow
+}
+
+/// Tepsi simgesi: tıklayınca pencereyi gösterir; menüde sustur ve çıkış.
+fn install_tray(app: &AppHandle, msg_tx: mpsc::UnboundedSender<Msg>) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Pencereyi göster", true, None::<&str>)?;
+    let mute = MenuItem::with_id(app, "mute", "Mikrofonu sustur / aç", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &mute, &quit])?;
+
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("uygulama: sesli sohbet")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| match event.id.as_ref() {
+            "show" => show_window(app),
+            "mute" => {
+                let _ = msg_tx.send(Msg::ToggleMute);
+            }
+            "quit" => {
+                // Denetleyici odadan düzgünce çıkar, sonra uygulamayı kapatır.
+                let _ = msg_tx.send(Msg::Quit);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_window(tray.app_handle());
+            }
         });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
     }
-
-    ui.show().context("pencere gösterilemedi")?;
-    slint::run_event_loop_until_quit().context("olay döngüsü hatası")?;
-
-    // Denetleyici oturumu kapattı; kalan görevlerin bitmesini bekleme.
-    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    tray.build(app)?;
     Ok(())
 }
 
-fn wire_callbacks(ui: &AppWindow, tx: &tokio::sync::mpsc::UnboundedSender<Msg>) {
-    let t = tx.clone();
-    ui.on_host(move |room, nickname| {
-        let _ = t.send(Msg::Host {
-            room: room.to_string(),
-            nickname: nickname.to_string(),
-        });
-    });
-    let t = tx.clone();
-    ui.on_join(move |target, passphrase, nickname| {
-        let _ = t.send(Msg::Join {
-            target: target.to_string(),
-            passphrase: passphrase.to_string(),
-            nickname: nickname.to_string(),
-        });
-    });
-    let t = tx.clone();
-    ui.on_switch_channel(move |index| {
-        let _ = t.send(Msg::SwitchChannel(index.max(0) as usize));
-    });
-    let t = tx.clone();
-    ui.on_send_chat(move |text| {
-        let _ = t.send(Msg::Chat(text.to_string()));
-    });
-    let t = tx.clone();
-    ui.on_toggle_mute(move || {
-        let _ = t.send(Msg::ToggleMute);
-    });
-    let t = tx.clone();
-    ui.on_toggle_deafen(move || {
-        let _ = t.send(Msg::ToggleDeafen);
-    });
-    let t = tx.clone();
-    ui.on_set_volume(move |id, volume| {
-        let _ = t.send(Msg::Volume(id.to_string(), volume));
-    });
-    let t = tx.clone();
-    ui.on_toggle_silence(move |id| {
-        let _ = t.send(Msg::ToggleSilence(id.to_string()));
-    });
-    let t = tx.clone();
-    ui.on_leave(move || {
-        let _ = t.send(Msg::Leave);
-    });
-    let t = tx.clone();
-    let weak = ui.as_weak();
-    ui.on_apply_settings(move || {
-        if let Some(ui) = weak.upgrade() {
-            let _ = t.send(Msg::Settings(read_settings(&ui)));
-        }
-    });
-}
-
-fn show_settings(ui: &AppWindow, settings: &Settings) {
-    ui.set_nickname(settings.nickname.as_str().into());
-    ui.set_ptt_key(settings.ptt_key.as_str().into());
-    ui.set_ptt_release_ms(settings.ptt_release_ms.min(500) as i32);
-    ui.set_profile_index(i32::from(settings.profile.bits()));
-    ui.set_agc(settings.agc);
-    ui.set_echo_cancel(settings.echo_cancel);
-    ui.set_denoise(settings.denoise);
-    ui.set_relays(settings.relays.as_str().into());
-    ui.set_use_n0_relays(settings.use_n0_relays);
-}
-
-fn read_settings(ui: &AppWindow) -> Settings {
-    Settings {
-        nickname: ui.get_nickname().to_string(),
-        ptt_key: ui.get_ptt_key().trim().to_string(),
-        ptt_release_ms: ui.get_ptt_release_ms().max(0) as u64,
-        profile: Profile::from_bits(ui.get_profile_index().clamp(0, 2) as u8),
-        agc: ui.get_agc(),
-        echo_cancel: ui.get_echo_cancel(),
-        denoise: ui.get_denoise(),
-        relays: ui.get_relays().trim().to_string(),
-        use_n0_relays: ui.get_use_n0_relays(),
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
     }
-}
-
-fn apply_view(ui: &AppWindow, view: View) {
-    ui.set_screen(view.screen);
-    ui.set_status(view.status.into());
-    ui.set_error(view.error.into());
-    ui.set_room_title(view.room_title.into());
-    ui.set_invite_code(view.invite_code.into());
-    ui.set_passphrase(view.passphrase.into());
-    ui.set_chat_channel(view.chat_channel.into());
-    ui.set_muted(view.muted);
-    ui.set_deafened(view.deafened);
-    ui.set_ptt_active(view.ptt_active);
-    ui.set_link_text(view.link_text.into());
-    ui.set_voice_error(view.voice_error.into());
-    if !view.settings_status.is_empty() {
-        ui.set_settings_status(view.settings_status.into());
-    }
-
-    let channels: Vec<ChannelRow> = view
-        .channels
-        .into_iter()
-        .map(|ch| ChannelRow {
-            name: ch.name.into(),
-            current: ch.current,
-            members: ModelRc::from(Rc::new(VecModel::from(
-                ch.members
-                    .into_iter()
-                    .map(|p| PeerRow {
-                        id: p.id.into(),
-                        name: p.name.into(),
-                        me: p.me,
-                        speaking: p.speaking,
-                        level: p.level,
-                        muted: p.muted,
-                        deafened: p.deafened,
-                        afk: p.afk,
-                        volume: p.volume,
-                    })
-                    .collect::<Vec<_>>(),
-            ))),
-        })
-        .collect();
-    ui.set_channels(ModelRc::from(Rc::new(VecModel::from(channels))));
-
-    let chat: Vec<ChatRow> = view
-        .chat
-        .into_iter()
-        .map(|line| ChatRow {
-            who: SharedString::from(line.who),
-            text: line.text.into(),
-            notice: line.notice,
-        })
-        .collect();
-    ui.set_chat(ModelRc::from(Rc::new(VecModel::from(chat))));
 }

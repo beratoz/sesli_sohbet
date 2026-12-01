@@ -69,10 +69,9 @@ tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "io-std",
 toml = "0.8"
 tracing = "0.1.44"
 windows-sys = "0.61.2"
-# Arayüz: Slint (royalty-free 2.0 lisansı; atıf "Hakkında"da), yazılım render (MIMARI.md §11.2)
-slint = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }
-slint-build = "1"
-tray-icon = "0.26"
+# Arayüz: Tauri 2 (MIT OR Apache-2.0); web arayüzü düz HTML/CSS/JS, npm yok (MIMARI.md §11.2)
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-build = { version = "2", features = [] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 # Argon2 debug derlemede çok yavaş; yalnızca o paketi optimize et (tincan'dan).

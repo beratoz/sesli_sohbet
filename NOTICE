@@ -26,11 +26,7 @@ parçadır; 48 kHz'den 16 kHz'e indirilmiştir. Aynı BSD 3-Clause lisansı geç
 
 --------------------------------------------------------------------------------
 
-Pencere arayüzü:
+Pencere arayüzü ve tepsi simgesi:
 
-  Slint 1.x — https://slint.dev
-  Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0 ile
-  kullanılır. Bu lisansın istediği atıf, uygulamanın "Hakkında" sekmesinde
-  (AboutSlint) gösterilir.
-
-Tepsi simgesi: tray-icon (MIT OR Apache-2.0), https://github.com/tauri-apps/tray-icon
+  Tauri 2 — https://tauri.app — MIT OR Apache-2.0
+  Pencere, Windows'un WebView2 bileşeniyle çizilir (Windows 10/11'de yerleşik).

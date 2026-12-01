@@ -125,8 +125,56 @@ impl Settings {
     }
 }
 
+/// Ayarların arayüze giden/gelen hâli (JSON). Profil adıyla taşınır.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsDto {
+    pub nickname: String,
+    pub ptt_key: String,
+    pub ptt_release_ms: u64,
+    pub profile: String,
+    pub agc: bool,
+    pub echo_cancel: bool,
+    pub denoise: bool,
+    pub relays: String,
+    pub use_n0_relays: bool,
+}
+
+impl From<&Settings> for SettingsDto {
+    fn from(s: &Settings) -> Self {
+        Self {
+            nickname: s.nickname.clone(),
+            ptt_key: s.ptt_key.clone(),
+            ptt_release_ms: s.ptt_release_ms,
+            profile: s.profile.name().to_string(),
+            agc: s.agc,
+            echo_cancel: s.echo_cancel,
+            denoise: s.denoise,
+            relays: s.relays.clone(),
+            use_n0_relays: s.use_n0_relays,
+        }
+    }
+}
+
+impl From<SettingsDto> for Settings {
+    fn from(d: SettingsDto) -> Self {
+        Self {
+            nickname: d.nickname.trim().to_string(),
+            ptt_key: d.ptt_key.trim().to_string(),
+            ptt_release_ms: d.ptt_release_ms.min(2000),
+            profile: d.profile.parse().unwrap_or_default(),
+            agc: d.agc,
+            echo_cancel: d.echo_cancel,
+            denoise: d.denoise,
+            relays: d.relays.trim().to_string(),
+            use_n0_relays: d.use_n0_relays,
+        }
+    }
+}
+
 /// Arayüzün göstereceği her şey. Düz veri: arayüz iş parçacığına gönderilebilir.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct View {
     /// 0: giriş, 1: bağlanıyor, 2: oda.
     pub screen: i32,
@@ -146,14 +194,16 @@ pub struct View {
     pub settings_status: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChannelView {
     pub name: String,
     pub current: bool,
     pub members: Vec<PeerView>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PeerView {
     pub id: String,
     pub name: String,
@@ -166,7 +216,8 @@ pub struct PeerView {
     pub volume: f32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChatView {
     pub who: String,
     pub text: String,
@@ -789,7 +840,10 @@ mod tests {
         status.worst_rtt = Some(Duration::from_millis(42));
         assert_eq!(describe_link(&status), "2 doğrudan · 1 relay · 42 ms");
         status.via_hub = 1;
-        assert_eq!(describe_link(&status), "2 doğrudan · 1 relay · 1 host üzerinden · 42 ms");
+        assert_eq!(
+            describe_link(&status),
+            "2 doğrudan · 1 relay · 1 host üzerinden · 42 ms"
+        );
     }
 
     /// Uçtan uca: bir denetleyici oda açar, ikincisi davet koduyla katılır; ikisi de

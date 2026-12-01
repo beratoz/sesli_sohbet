@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>uygulama</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="main" id="tab-main" role="tab">Bağlan</button>
+    <button class="tab" data-tab="settings" role="tab">Ayarlar</button>
+    <button class="tab" data-tab="about" role="tab">Hakkında</button>
+  </nav>
+
+  <!-- Giriş -->
+  <section id="lobby" class="page" data-page="main">
+    <label class="row">
+      <span class="label">Takma ad</span>
+      <input id="nickname" maxlength="32" placeholder="Arkadaşlarının göreceği ad">
+    </label>
+    <div class="cards">
+      <div class="card">
+        <h2>Oda aç</h2>
+        <p class="hint">Oda adı verirsen bir parola üretilir; arkadaşların ad + parola ile katılır. Boş bırakırsan bir davet kodu çıkar.</p>
+        <input id="room-name" maxlength="64" placeholder="Oda adı (isteğe bağlı)">
+        <button id="host" class="primary">Oda aç</button>
+      </div>
+      <div class="card">
+        <h2>Katıl</h2>
+        <input id="join-target" placeholder="Davet kodu ya da oda adı">
+        <input id="join-pass" placeholder="Parola (adla katılırken)">
+        <button id="join" class="primary" disabled>Katıl</button>
+      </div>
+    </div>
+    <p id="status" class="status"></p>
+    <p id="error" class="error"></p>
+  </section>
+
+  <!-- Oda -->
+  <section id="room" class="page hidden" data-page="main">
+    <header class="room-head">
+      <h1 id="room-title"></h1>
+      <input id="invite" readonly>
+      <button id="copy">Kopyala</button>
+    </header>
+    <div class="room-body">
+      <div id="channels" class="channels"></div>
+      <div class="chat">
+        <div id="chat-channel" class="muted"></div>
+        <div id="chat-lines" class="chat-lines"></div>
+        <input id="chat-input" maxlength="500" placeholder="Mesaj yaz, Enter ile gönder">
+      </div>
+    </div>
+    <footer class="bar">
+      <button id="mute" class="toggle"></button>
+      <button id="deafen" class="toggle"></button>
+      <span id="ptt" class="muted grow"></span>
+      <span id="link" class="muted"></span>
+      <button id="leave">Ayrıl</button>
+    </footer>
+    <p id="voice-error" class="error"></p>
+  </section>
+
+  <!-- Ayarlar -->
+  <section class="page hidden" data-page="settings">
+    <label class="row">
+      <span class="label">Bas-konuş tuşu</span>
+      <input id="s-ptt-key" placeholder="Boş: sürekli açık. Örn. Mouse4, Mouse5, F13, CapsLock, V">
+    </label>
+    <label class="row">
+      <span class="label">Bırakma gecikmesi</span>
+      <input id="s-ptt-release" type="range" min="0" max="500" step="10">
+      <span id="s-ptt-release-text" class="value"></span>
+    </label>
+    <label class="row">
+      <span class="label">Ses profili</span>
+      <select id="s-profile">
+        <option value="normal">Normal (10 ms, 48 kbps)</option>
+        <option value="ultra">Ultra (LAN, en düşük gecikme)</option>
+        <option value="guvenli">Güvenli (20 ms, kötü hatlar)</option>
+      </select>
+    </label>
+    <label class="check"><input id="s-denoise" type="checkbox"> Gürültü bastırma (RNNoise)</label>
+    <label class="check"><input id="s-agc" type="checkbox"> Otomatik mikrofon kazancı</label>
+    <label class="check"><input id="s-echo" type="checkbox"> Yankı iptali (kulaklık yerine hoparlör kullanıyorsan)</label>
+    <label class="row">
+      <span class="label">Relay sunucuları</span>
+      <input id="s-relays" placeholder="Boş: n0 genel relay'leri. Örn. relay.ornekalan.com">
+    </label>
+    <label class="check"><input id="s-n0" type="checkbox"> n0 genel relay'lerini yedek olarak kullan</label>
+    <p class="hint">Relay, doğrudan bağlanamayan iki kişinin sesini taşır. Kendi relay'in yakınsa (İstanbul) kendiliğinden o seçilir. Değişiklik bir sonraki odada geçerli olur.</p>
+    <div class="row">
+      <button id="s-save" class="primary">Kaydet ve uygula</button>
+      <span id="s-status" class="status"></span>
+    </div>
+    <p class="hint">Oyun yönetici olarak çalışıyorsa ve bas-konuş tuşu tepki vermiyorsa bu uygulamayı da yönetici olarak çalıştır.</p>
+  </section>
+
+  <!-- Hakkında -->
+  <section class="page hidden" data-page="about">
+    <h2>uygulama</h2>
+    <p>Arkadaş grupları için açık kaynaklı, sunucusuz sesli sohbet. Odayı açan kişi koordinatördür; ses katılımcılar arasında doğrudan akar.</p>
+    <p>Lisans: MIT OR Apache-2.0. tincan (MIT), Opus, RNNoise, sonora/WebRTC (BSD-3), iroh ve Tauri (MIT/Apache) üzerine kuruludur; ayrıntılar NOTICE dosyasında.</p>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>

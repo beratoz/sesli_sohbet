@@ -176,7 +176,7 @@ Bas-konuş ve VAD sayesinde aynı anda genelde 1–3 kişi konuştuğu için ger
 ```mermaid
 flowchart LR
   subgraph UI["Arayüz süreci / penceresi (isteğe bağlı)"]
-    W[Slint/iced penceresi]
+    W[Tauri penceresi]
   end
   subgraph ENG["Motor (her zaman açık, tepside)"]
     CTRL[Engine / Komut yöneticisi]
@@ -531,10 +531,10 @@ Bu desen sayesinde oyun sırasında RAM yalnızca motorun ayak izine yaklaşır.
 
 | Seçenek | Not |
 |---|---|
-| **Slint (yazılım render)** | Tercih; ölçülmüş bir örnekte ~30 MB. Açık kaynak projede GPL-3 ya da royalty-free lisansla kullanılabilir |
-| iced | Alternatif (Campfire ve Carillon kullanıyor) |
+| **Tauri 2** (seçilen, 2026-12-02) | Motor Rust, arayüz düz HTML/CSS/JS (npm yok). MIT/Apache, koşulsuz. Katkı ve genişletme en kolayı; kurulum ve güncelleme araçları hazır. Ölçüm: pencere açıkken boşta toplam **~75 MB** özel çalışma kümesi (WebView2 süreçleri dahil; paylaşılan bellekle toplanırsa ~340 MB görünür, yanıltıcıdır). |
+| Slint (yazılım render) | İlk sürümde kullanıldı (~40 MB). Ücretsiz lisansı (royalty-free) atıf şartlı ve OSI açık kaynak değil; açık kaynak sürümü GPL-3. Bu yüzden bırakıldı. |
+| iced | Hafif, MIT; arayüz Rust koduyla yazılır |
 | egui | Daha kolay, ama GPU render'la ~100–135 MB |
-| Tauri | Bütçeye sığar (ölçümlerde ~110–170 MB) ama tepe sınırına az pay bırakır; Q11 prototipinde Slint/iced ile karşılaştırılır |
 | Electron | **Kullanılmaz.** Çok pencerede 400 MB'ı aşan ölçümler var; tepe sınırını bozar |
 
 **Arayüz kavramları (Mumble'dan alındı):** ses sihirbazı, bas-konuş/VAD/sürekli modları, global kısayollar, konuşma göstergesi.
@@ -579,7 +579,7 @@ uygulama/
 │   ├── mixer/                  # eş başına ses düzeyi, mix, limiter
 │   ├── engine/                 # tüm parçaları birleştiren motor, komut/olay API'si
 │   ├── hotkey/                 # global bas-konuş tuşu (GetAsyncKeyState okuma; kanca yok)
-│   ├── app/                    # tepsi + Slint penceresi (exe)
+│   ├── app/                    # tepsi + Tauri penceresi (exe), arayüz ui/ altında
 │   └── cli/                    # başsız istemci (test/ölçüm/bot), tincan mirası
 ├── tools/
 │   ├── nat-probe/              # Faz 0: hole punching / RTT ölçüm aracı
@@ -635,7 +635,7 @@ Sürümler 2026-12 itibarıyla.
 | Yeniden örnekleme | rubato | Yalnızca cihaz 48 kHz değilse | – |
 | Serileştirme | serde + postcard | – | – |
 | Keşif | Cloudflare Worker + DO; **pkarr 9** | – | iroh ticket |
-| Arayüz | **Slint** (yazılım render) | – | iced |
+| Arayüz | **Tauri 2** (WebView2; arayüz düz HTML/CSS/JS) | Kullanımda (2026-12-02) | iced |
 | Güncelleme | Velopack | Faz 2 | – |
 | İmza | SignPath Foundation (ücretsiz OSS) | Faz 2 | İlk aşamada imzasız |
 
@@ -690,7 +690,7 @@ Her karar şu biçimde tutulur: **Bağlam → Karar → Sonuçlar → Durum.** A
 | ADR-005 | **Exclusive WASAPI yok**; Faz 3'te IAudioClient3 paylaşımlı | Exclusive oyun sesini kilitler; kazancı abartılmış | Kabul |
 | ADR-006 | Deterministik host seçimi: **en küçük joinSeq + epoch** | Küçük oda için konsensüs gereksiz; Photon/DirectPlay deseni | Kabul |
 | ADR-007 | **Oda kimliği host'tan bağımsız** | Unity Relay'de kod host'la birlikte ölüyor; aynı hatayı tekrarlamamak | Kabul |
-| ADR-008 | Arayüz: **tepside motor + gerektiğinde açılan pencere**; varsayılan Slint, Tauri/iced Q11 prototipinde karşılaştırılır; Electron yok | Tepe 300 MB sınırı (2026-12-01'de 50 MB hedefinden güncellendi) | Kabul (revize) |
+| ADR-008 | Arayüz: **tepside motor + gerektiğinde açılan pencere**; Tauri 2 (2026-12-02; Slint'ten geçildi: tamamen açık kaynak lisans, kolay genişletme); Electron yok | Tepe 300 MB sınırı (2026-12-01'de 50 MB hedefinden güncellendi) | Kabul (revize) |
 | ADR-009 | **Mumble fork'lanmaz**; ayar ve tasarım referansı olarak kullanılır | 118k satır sunucu merkezli C++/Qt; upstream P2P'yi reddediyor; 30–60 GB derleme ortamı | Kabul |
 | ADR-010 | **Mumble'ı otomatik araçlarla Rust'a çevirmek yok** | rust-anything C++/Qt desteklemiyor; "RAE" bulunamadı; LLM çeviricilerin 11/11'inde hata bulundu | Kabul |
 | ADR-011 | **tincan tohum/referans** olarak kullanılır | MIT; iroh 1.x; aynı topoloji zaten uygulanmış | Kabul (Faz 0 ölçümüne bağlı) |
@@ -757,8 +757,8 @@ Süreler 1–2 deneyimli Rust geliştiricisi için **kaba tahminler**; 2–3 kat
 - [x] sonora 0.3 ile HPF + AGC2 (açık) ve AEC3 seçeneği (kapalı; `--echo-cancel`). Sıra: HPF → AEC3 → RNNoise → AGC2. AGC2 kazancı yalnızca kendi VAD'i konuşmayı tanıdığında artırır (gerçek konuşma kaydıyla test edildi). Maliyet: tek çekirdeğin %0,43'ü, AEC3 açıkken %0,89'u (release, bu geliştirici PC'si) (2026-12-01).
 - [x] Global bas-konuş (basılı tut): `crates/hotkey`, `--ptt-key Mouse4` gibi; tuş 10 ms'de bir `GetAsyncKeyState` ile okunur (kanca yok, tuş oyundan çalınmaz), bırakma gecikmesi 150 ms (`--ptt-release-ms`). Şimdilik yalnızca Windows. VAD, kişi bazında ses düzeyi/susturma ve konuşma göstergesi tincan'dan geliyor (2026-12-01).
 - [x] Bas-konuş tuşu, ses profili, AGC, yankı iptali ve takma ad yapılandırma dosyasına kaydediliyor (pencere uygulaması, Ayarlar sekmesi). CLI şimdilik yalnızca bayrakları okuyor (2026-12-01).
-- [x] Tepside motor + Slint penceresi (`crates/app`, `uygulama.exe`), Türkçe. Oda aç/katıl, kanallar, kişi başına ses düzeyi/susturma, konuşma göstergesi, sohbet, mikrofon/kulaklık, bağlantı durumu, ayarlar (bas-konuş tuşu, profil, AGC, yankı iptali, gürültü bastırma; yapılandırma dosyasına kaydedilir). Pencere kapatılınca tepside kalır. Ölçüm: boşta pencere açıkken ~40 MB çalışma kümesi, 12 iş parçacığı (release, 2026-12-01). Uçtan uca test: iki denetleyici gerçek ağda buluşuyor (`cargo test -p app -- --ignored`).
-- [ ] İngilizce arayüz (Slint `@tr` ile çeviri).
+- [x] Tepside motor + pencere (`crates/app`, `uygulama.exe`), Türkçe. 2026-12-02'de Slint'ten Tauri 2'ye taşındı (arayüz `crates/app/ui/`: düz HTML/CSS/JS, kullanıcı metinleri yalnızca `textContent` ile, sıkı CSP). Oda aç/katıl, kanallar, kişi başına ses düzeyi/susturma, konuşma göstergesi, sohbet, mikrofon/kulaklık, bağlantı durumu, ayarlar (bas-konuş tuşu, profil, AGC, yankı iptali, gürültü bastırma; yapılandırma dosyasına kaydedilir). Pencere kapatılınca tepside kalır. Ölçüm (Tauri): boşta pencere açıkken toplam ~75 MB özel çalışma kümesi, WebView2 dahil 7 süreç (release, 2026-12-02). Uçtan uca test: iki denetleyici gerçek ağda buluşuyor (`cargo test -p app -- --ignored`).
+- [ ] İngilizce arayüz (ui/ altında basit bir çeviri tablosu).
 - [ ] Gerçek kullanıcıyla pencere testi (bu geliştirici PC'sinde mikrofon yok; ses yolu pencere içinden denenmedi).
 - [x] Değiştirilebilir relay listesi: `net::endpoint::RelayList` (kendi relay'lerimiz + isteğe bağlı n0 yedeği; iroh en yakınını ev relay'i seçer, keşif n0 pkarr ile sürer). Pencere uygulamasında Ayarlar → Relay sunucuları. Testler: farklı relay'lerdeki iki eş buluşuyor (yerel); gerçek iroh-relay 1.0.3 ikilisiyle, yalnızca kendi relay'iyle açılan odaya varsayılan ayarlı biri davet koduyla katılıyor (relay metrikleri: 3 istemci, 26 paket aktarıldı) (2026-12-02).
 - [x] Kendi `iroh-relay`'imizin dağıtım dosyaları: `relay/` (yapılandırma, systemd servisi, Dockerfile, Türkçe kurulum rehberi). Yapılandırma gerçek ikiliyle okunarak doğrulandı (2026-12-02).
@@ -820,7 +820,7 @@ Süreler 1–2 deneyimli Rust geliştiricisi için **kaba tahminler**; 2–3 kat
 
 - **Proje lisansı:** MIT OR Apache-2.0 (tincan ve Rust ekosistemiyle uyumlu).
 - **Atıflar:** tincan (MIT) için `NOTICE` dosyası; Opus, RNNoise ve sonora (BSD-3) lisans metinleri.
-- **Slint:** **Royalty-free 2.0 lisansı seçildi (2026-12-01).** Proje kodu MIT OR Apache-2.0 kalır. Bu lisans masaüstü uygulamalarına ücretsiz izin verir; tek şartı uygulamada atıf, o da "Hakkında" sekmesindeki `AboutSlint` ile karşılanıyor. GPL-3 seçilseydi dağıtılan ikili GPL olurdu.
+- **Arayüz kütüphanesi:** Tauri 2 (MIT OR Apache-2.0), koşulsuz. 2026-12-02'de Slint'ten geçildi; Slint'in ücretsiz lisansı atıf şartlıydı ve OSI açık kaynak değildi.
 - **Kaçınılacaklar:** AGPL kod (Mumcord), lisanssız kod (nevar, izin alınmadan), GPL Ice/MySQL.
 - **Mumble:** Kod alınmadığı için lisans yükü yok. Adı ürün adında kullanılmaz (BSD-3 onay yasağı maddesi).
 - **Hukuki not** (hukuki tavsiye değildir): BTK'nın şebekeler üstü hizmet (OTT) yetkilendirme taslağındaki eşik **aylık 1 milyon kullanıcı**. Küçük, açık kaynak, P2P bir araç bu eşiğin çok altında. Merkezi bileşenler ise mahkeme kararıyla engellenebilir; bu da ilke 5'in gerekçesi.
@@ -846,7 +846,7 @@ Süreler 1–2 deneyimli Rust geliştiricisi için **kaba tahminler**; 2–3 kat
 | Q8 | nevar ile iş birliği mümkün mü? | Yazarla iletişim |
 | Q9 | "RAE" nedir? (Hiçbir kaynakta bulunamadı.) | Kaynağın kullanıcıdan alınması |
 | Q10 | Proje adı ve alan adı ne olacak? | Faz 0 kararı |
-| Q11 | Slint mi, iced mi, Tauri mi? | **Slint seçildi** (kullanıcı kararı, 2026-12-01). İlk sürüm boşta ~40 MB. iced/Tauri ile karşılaştırma yapılmadı; gerekirse Faz 2'de. |
+| Q11 | Slint mi, iced mi, Tauri mi? | **Tauri seçildi** (kullanıcı kararı, 2026-12-02): kullanım ve genişletme kolaylığı, tamamen açık kaynak lisans. Boşta ~75 MB (WebView2 dahil). |
 
 ---
 
