@@ -698,6 +698,8 @@ Her karar şu biçimde tutulur: **Bağlam → Karar → Sonuçlar → Durum.** A
 | ADR-013 | **DSCP/QoS işaretlemesi yapılmaz** | Windows yok sayıyor; yönetici izni gerekiyor; ISS'ler siliyor | Kabul |
 | ADR-014 | Relay ve keşif adresleri **kullanıcı tarafından değiştirilebilir** | Engellenme riski (`pages.dev` örneği) | Kabul |
 | ADR-015 | AEC3 **varsayılan kapalı** | Oyuncular kulaklık kullanıyor; gereksiz CPU ve risk | Kabul |
+| ADR-016 | **Protokol `sesli/control/2`**: oda kimliği anahtarı odaya kabul edilenlerle paylaşılır, halef aynı kimliği üstlenir | Davet kodu ve oda adı host'tan bağımsız kalsın (ADR-007), göç sunucusuz olsun; güvenlik önceliği düşük, odaya kabul edilen güvenilir sayılır | Kabul |
+| ADR-017 | **NetEq yerine kendi jitter tamponumuz** (Faz 2 A/B) | Simülasyonda gecikmede eşit ya da daha iyi, gizleme oranında eşdeğer; protokolde RTP zaman damgası gerekmiyor | Kabul (gerçek hat izleriyle yeniden değerlendirilebilir) |
 
 ---
 
@@ -772,16 +774,16 @@ Süreler 1–2 deneyimli Rust geliştiricisi için **kaba tahminler**; 2–3 kat
 
 ### Faz 2: Dayanıklılık (6–10 hafta)
 
-- [ ] **Host göçü** (§7.3): heartbeat, SWIM şüphe aşaması, epoch, split-brain.
-- [ ] "En iyi host" puanı + histerezis.
-- [ ] 6–10 kişi; >6 kişide seçilmiş forwarder (decode yok).
-- [ ] CGNAT tespiti + Türkçe ipucu; UPnP/PCP denemesi.
-- [ ] `neteq` denemesi (trait arkasında, A/B karşılaştırma).
-- [ ] pkarr/Mainline DHT keşfi (ikinci katman).
-- [ ] Metin sohbeti; bağlantı kalitesi istatistikleri.
-- [ ] Göç senaryoları için deterministik simülasyon + E2E testleri.
-- [ ] Velopack güncellemesi; SignPath imzası başvurusu.
-- **Başarı ölçütü:** Host çıkışında mesh sesi kesilmez; devir ≤ 5 sn.
+- [x] **Host göçü** (§7.3), 2026-12-02: `room::succession` (halef = katılım sırasında sonraki, bölünme kuralı epoch > sıra > kimlik, heartbeat 1/3/5 sn) + `engine::session` gözetmeni. Halef odanın kimlik anahtarını üstlenir: davet kodu ve oda adı değişmez, yeni gelenler odayı bulur; kanallar, susturma ve sohbet geçmişi korunur. Devir mesajı yoksa halef önce eski koordinatörü dolaylı yoklar (SWIM'in "şüphe" adımının sade hâli: tek bir üyenin bağlantı sorunu odayı bölmesin). Protokol `sesli/control/2`. **Sınır:** ağ bölünmesinde (halef eski koordinatörü hiçbir yoldan duyamazken o yaşıyorsa) iki koordinatör oluşabilir; yeniden bağlananlar yüksek epoch'u seçer, eski koordinatördekiler onunla sürer.
+- [x] "En iyi host" puanı + histerezis: üyeler 10 sn'de bir puan bildirir (zor NAT, doğrudan bağlantı oranı, gecikme); aday %25 daha iyi ve 30 sn öndeyse (20 sn ısınma) devredilir. Elle "Devret" de var. Odayı açan da artık iki uç nokta kullanır (oda kimliği + kişisel kimlik).
+- [x] 10 kişilik oda; 7+ kişilik kanalda koordinatör dağıtıcıdır (konuşan tek kopya yollar, koordinatör karıştırmadan herkese iletir; `proto::forward::EVERYONE`).
+- [x] CGNAT tespiti + Türkçe ipucu (`net::nat`): UDP engeli, CGNAT (modem WAN ≠ genel adres ya da 100.64/10), simetrik NAT, UPnP kapalı. UPnP/PCP/NAT-PMP ile port açmayı iroh zaten deniyor. **Sınır:** bazı modemler geçici eşlemeye cevap vermez; CGNAT "bilinmiyor" kalır (geliştirici PC'sinde de böyle).
+- [x] `neteq` denemesi (`tools/jitter-ab`, aynı simüle ağ izinde A/B): bizim tampon gecikmede eşit ya da daha iyi (temiz 16/32 ms, orta 38/60, kötü 88/87, ani sıçrama 78/100), gizleme oranı neredeyse aynı. **Karar: kendi tamponumuzla devam**; NetEq'in sesi gerdirerek yumuşatması öznel dinlemeyle değerlendirilmedi. Gerçek hat izleriyle yeniden çalıştırılabilir.
+- [x] Mainline DHT keşfi (ikinci katman, `net::dht`): aynı imzalı pkarr kaydı DHT'ye de yazılır ve oradan da aranır (n0'a ulaşılamazsa davet kodu/oda adı yine çalışır). Bu PC'den kayıt 11 sn'de bulundu.
+- [x] Metin sohbeti (vardı); bağlantı kalitesi: kişi başına doğrudan/relay · ms, host üzerinden; ölçülen kayıp; ağ ipucu.
+- [x] Göç için deterministik testler (`room::succession`, zaman simülasyonu) + E2E (`crates/engine/tests/migration.rs`: düzgün çıkış, ani kopuş, gönüllü devir; uygulamada gerçek ağda göç).
+- [ ] Velopack güncellemesi; SignPath imzası başvurusu → **dağıtım tartışmasına bırakıldı** (Windows SmartScreen uyarısı, kurulum biçimi).
+- **Başarı ölçütü:** Host çıkışında mesh sesi kesilmez (ses doğrudan eşler arasında akar); devir testlerde 1–3 sn. Gerçek kullanıcılarla ölçülmedi.
 
 ### Faz 3: Windows ince ayarı ve zenginleştirme (sürekli)
 

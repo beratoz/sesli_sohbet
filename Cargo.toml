@@ -16,6 +16,7 @@ members = [
     "crates/cli",
     "tools/nat-probe",
     "tools/loopback-latency",
+    "tools/jitter-ab",
 ]
 exclude = ["third_party"]
 

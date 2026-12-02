@@ -92,6 +92,11 @@ impl JitterBuffer {
     }
 
     /// Şu anki hedef derinlik (paket).
+    /// Son çalınan paketin sıra numarası (ölçüm ve istatistik için).
+    pub fn last_played(&self) -> Option<u32> {
+        self.played.back().copied()
+    }
+
     pub fn target(&self) -> usize {
         self.target
     }

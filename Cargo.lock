@@ -3328,6 +3328,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "jitter-ab"
+version = "0.1.0"
+dependencies = [
+ "codec",
+ "jitter",
+ "neteq",
+ "opus",
+ "proto",
+]
+
+[[package]]
 name = "jni"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3951,6 +3962,18 @@ dependencies = [
  "once_cell",
  "plist",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "neteq"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad466397939162761da9c525e3805dd65017d8d560e2992ca23adaf441c64d30"
+dependencies = [
+ "log",
+ "serde",
+ "thiserror 1.0.69",
+ "web-time",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@
 
 Arkadaş grupları için açık kaynaklı, sunucusuz, düşük gecikmeli ve hafif bir sesli sohbet uygulaması. Odayı ilk açan kişi koordinatör (host) olur, ses ise katılımcılar arasında doğrudan akar.
 
-> **Durum:** Faz 1 (MVP) sürüyor. Pencere uygulaması ve terminal istemcisi denenebilir durumda, ama gerçek kullanıcılarla henüz test edilmedi.
+> **Durum:** Faz 1 ve Faz 2 kodlaması tamamlandı (host göçü, 10 kişilik oda, CGNAT ipuçları, DHT keşfi). Pencere uygulaması denenebilir durumda, ama gerçek kullanıcılarla henüz test edilmedi. Sıradaki adım: dağıtım (kurulum ve imza).
 
 ## Belgeler
 
@@ -81,7 +81,7 @@ Oyun yönetici olarak çalışıyorsa ve bas-konuş tuşu tepki vermiyorsa, bu p
 
 - **Faz 0:** Türk ISS hatlarında bağlantı, gecikme ve RAM ölçümü (şu an buradayız).
 - **Faz 1:** tincan tohumlu MVP: 2–6 kişi, ≤ 90 ms, RAM tepe ≤ 300 MB.
-- **Faz 2:** Host göçü, 10 kişiye kadar oda, dayanıklılık.
+- **Faz 2:** Host göçü, 10 kişiye kadar oda, dayanıklılık (kodlandı; gerçek kullanıcı testi bekliyor).
 - **Faz 3:** Windows düşük gecikme ince ayarı ve ek özellikler.
 
 Ayrıntılar: [MIMARI.md §17](MIMARI.md#17-yol-haritası).

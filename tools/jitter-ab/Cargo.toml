@@ -1,0 +1,16 @@
+[package]
+name = "jitter-ab"
+description = "Jitter buffer A/B denemesi: bizim tampon ve WebRTC NetEq (Rust portu), aynı simüle ağ izinde"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+proto.workspace = true
+jitter.workspace = true
+codec.workspace = true
+opus.workspace = true
+# Yalnızca bu deneme aracı: varsayılan özellikler (cpal, axum, wasm…) kapalı.
+neteq = { version = "1.0.4", default-features = false }

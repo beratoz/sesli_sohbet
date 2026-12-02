@@ -68,3 +68,11 @@ Araç 20 kez kısa bir "chirp" çalar ve mikrofondan geri geldiği anı bulur. S
 - IP adresi kaydedilmez. CGNAT tespiti için verilen WAN IP yalnızca bellekte karşılaştırılır.
 - `listen` yalnızca bu araca özel ALPN'li (`uygulama/nat-probe/0`) bağlantıları kabul eder ve gelen datagramları geri yansıtır. Başka hiçbir işlem yapmaz; dosya ya da komut çalıştırmaz.
 - Bilet, bir iroh genel anahtarıdır (EndpointId). Program kapanınca geçersiz olur.
+
+## jitter-ab
+
+Bizim jitter tamponumuzu WebRTC NetEq'in Rust portuyla aynı simüle ağ izinde karşılaştırır (ortalama tampon gecikmesi ve kayıp gizleme oranı; dört ağ profili, üç tohum). Sonuçlar ve karar: MIMARI.md Faz 2 ve ADR-017.
+
+```powershell
+cargo run --release -p jitter-ab
+```
