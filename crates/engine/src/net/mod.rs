@@ -2,7 +2,7 @@
 //! mesh come from the `net` crate.
 
 pub mod control;
-pub use ::net::{endpoint, voice};
+pub use ::net::{endpoint, nat, voice};
 
 use tokio::sync::mpsc;
 

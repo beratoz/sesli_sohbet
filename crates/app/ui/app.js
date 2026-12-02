@@ -92,7 +92,7 @@ let dragging = null;
 function peerRow(peer) {
   const row = el("div", "peer");
   row.dataset.id = peer.id;
-  row.append(el("span", "dot"), el("span", "name"));
+  row.append(el("span", "dot"), el("span", "name"), el("span", "link"));
   if (!peer.me) {
     const slider = el("input");
     slider.type = "range";
@@ -126,6 +126,7 @@ function updatePeerRow(row, peer) {
   else if (peer.muted) label += "  · mikrofon kapalı";
   if (peer.afk) label += "  · uzakta";
   row.querySelector(".name").textContent = label;
+  row.querySelector(".link").textContent = peer.link;
   if (!peer.me) {
     const slider = row.querySelector("input");
     if (dragging !== peer.id) slider.value = String(peer.volume);
@@ -219,6 +220,7 @@ function render(view) {
     : view.pttActive ? `● Konuşuyorsun (${pttKey})` : `Konuşmak için ${pttKey} basılı tut`;
   $("link").textContent = view.linkText;
   $("voice-error").textContent = view.voiceError ? "Ses açılamadı, yalnızca yazışma: " + view.voiceError : "";
+  $("net-hint").textContent = view.networkHint ? "Bağlantı ipucu: " + view.networkHint : "";
 }
 
 // ── Ayarlar ──────────────────────────────────────────────────────────────────

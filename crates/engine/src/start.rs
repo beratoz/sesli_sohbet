@@ -62,6 +62,8 @@ pub struct Started {
     pub voice: Option<Voice>,
     /// Ses neden açılamadı (gösterilmek üzere).
     pub voice_error: Option<String>,
+    /// Kişisel uç noktamız (ağ durumu ölçümü gibi işler için).
+    pub endpoint: iroh::Endpoint,
 }
 
 /// Mikrofonu ve hoparlörü açar, ses mesh'ini kurar ve ayarları uygular.
@@ -157,7 +159,7 @@ pub async fn host(
         },
     };
     let options = session::Options::new(
-        endpoint,
+        endpoint.clone(),
         nickname,
         access,
         voice.as_ref().map(|v| v.mesh.clone()),
@@ -167,6 +169,7 @@ pub async fn host(
         session: session::supervise(session, options),
         voice,
         voice_error,
+        endpoint,
     })
 }
 
@@ -236,7 +239,7 @@ pub async fn join(
         ),
     };
     let options = session::Options::new(
-        endpoint,
+        endpoint.clone(),
         nickname,
         access,
         voice.as_ref().map(|v| v.mesh.clone()),
@@ -246,6 +249,7 @@ pub async fn join(
         session: session::supervise(session, options),
         voice,
         voice_error,
+        endpoint,
     })
 }
 

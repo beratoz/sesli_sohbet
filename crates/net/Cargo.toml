@@ -11,7 +11,8 @@ publish.workspace = true
 proto.workspace = true
 anyhow.workspace = true
 bytes.workspace = true
-iroh.workspace = true
+iroh = { workspace = true, features = ["unstable-net-report"] }
+portmapper.workspace = true
 n0-future.workspace = true
 tokio.workspace = true
 tracing.workspace = true

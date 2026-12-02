@@ -43,6 +43,8 @@ pub enum Msg {
     ToggleSilence(String),
     /// Koordinatörlüğü bu üyeye devret (yalnızca koordinatörken).
     HandOver(String),
+    /// Ağ durumu ölçümü bitti.
+    Network(engine::net::nat::NatReport),
     Leave,
     Settings(Settings),
     PttHeld(bool),
@@ -197,6 +199,8 @@ pub struct View {
     pub settings_status: String,
     /// Odayı biz yürütüyoruz: diğerlerine "Devret" gösterilir.
     pub coordinating: bool,
+    /// Bağlantı hakkında Türkçe ipucu (CGNAT, UPnP…); yoksa boş.
+    pub network_hint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -221,6 +225,8 @@ pub struct PeerView {
     pub volume: f32,
     /// Odayı bu kişi yürütüyor (koordinatör).
     pub coordinator: bool,
+    /// Bağlantı özeti: "doğrudan · 24 ms", "relay · 80 ms", "host üzerinden".
+    pub link: String,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -258,6 +264,10 @@ struct Live {
     score_tick: u32,
     /// CGNAT ya da simetrik NAT arkasındayız (ağ raporundan).
     hard_nat: bool,
+    /// Ağ durumu ipucu (CGNAT, UDP engeli, UPnP kapalı…).
+    network_hint: Option<String>,
+    /// Eş başına bağlantı (doğrudan/relay, gecikme), her saniye yenilenir.
+    links: std::collections::BTreeMap<PeerId, engine::net::voice::PeerLink>,
 }
 
 impl Live {
@@ -282,6 +292,8 @@ impl Live {
             coordinator: None,
             score_tick: 0,
             hard_nat: false,
+            network_hint: None,
+            links: Default::default(),
         }
     }
 
@@ -403,6 +415,11 @@ impl Controller {
                     {
                         let status = voice.mesh.link_status().await;
                         live.link_text = describe_link(&status);
+                        let loss = voice.io.expected_loss.load(Relaxed);
+                        if loss > 0 && !live.link_text.is_empty() {
+                            live.link_text.push_str(&format!(" · kayıp %{loss}"));
+                        }
+                        live.links = status.per_peer.clone();
                         // En iyi host seçimi için puanımızı ~10 sn'de bir bildir.
                         live.score_tick += 1;
                         if live.score_tick % SCORE_EVERY == 0 {
@@ -486,6 +503,12 @@ impl Controller {
                     push_gains(live);
                 }
             }
+            Msg::Network(report) => {
+                if let Some(live) = self.live.as_mut() {
+                    live.hard_nat = report.hard_nat();
+                    live.network_hint = report.hint();
+                }
+            }
             Msg::HandOver(id) => {
                 if let Some(live) = self.live.as_ref()
                     && let Some(peer) = parse_id(&id)
@@ -541,6 +564,13 @@ impl Controller {
         match result {
             Ok(started) => {
                 self.status.clear();
+                // Ağ durumunu arka planda ölç (CGNAT, UPnP, UDP): ipucu ve host puanı için.
+                let endpoint = started.endpoint.clone();
+                let tx = self.msg_tx.clone();
+                tokio::spawn(async move {
+                    let report = engine::net::nat::probe(&endpoint).await;
+                    let _ = tx.send(Msg::Network(report));
+                });
                 self.live = Some(Live::new(started));
                 self.apply_mic();
             }
@@ -732,6 +762,7 @@ fn fill_room(view: &mut View, live: &Live) {
     view.deafened = live.deafened();
     view.link_text = live.link_text.clone();
     view.coordinating = live.coordinator == Some(live.me);
+    view.network_hint = live.network_hint.clone().unwrap_or_default();
     view.voice_error = live.voice_error.clone().unwrap_or_default();
     view.channels = live
         .channels
@@ -757,6 +788,7 @@ fn fill_room(view: &mut View, live: &Live) {
                         afk: p.afk,
                         volume: live.gains.get(&p.id).copied().unwrap_or(1.0),
                         coordinator: live.coordinator == Some(p.id),
+                        link: peer_link(live, p),
                     })
                     .collect(),
             }
@@ -828,6 +860,23 @@ fn host_score(status: &engine::net::voice::LinkStatus, live: &Live) -> HostScore
         direct_peers: status.direct.min(255) as u8,
         peers: peers.min(255) as u8,
         avg_rtt_ms: avg,
+    }
+}
+
+/// Bir eşe bağlantımızın kısa özeti (kişi satırında gösterilir).
+fn peer_link(live: &Live, peer: &PeerInfo) -> String {
+    if peer.id == live.me {
+        return String::new();
+    }
+    let same_channel = live.voice_channel().is_some() && peer.channel == live.voice_channel();
+    match live.links.get(&peer.id) {
+        Some(link) => format!(
+            "{} · {} ms",
+            if link.relayed { "relay" } else { "doğrudan" },
+            link.rtt.as_millis()
+        ),
+        None if same_channel && live.voice.is_some() => "host üzerinden".into(),
+        None => String::new(),
     }
 }
 

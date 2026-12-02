@@ -4,4 +4,5 @@
 //! crate'i birleştirir (MIMARI.md §12).
 
 pub mod endpoint;
+pub mod nat;
 pub mod voice;

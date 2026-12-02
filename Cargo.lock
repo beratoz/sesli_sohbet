@@ -3845,6 +3845,7 @@ dependencies = [
  "bytes",
  "iroh",
  "n0-future",
+ "portmapper",
  "proto",
  "tokio",
  "tracing",
