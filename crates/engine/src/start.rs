@@ -19,6 +19,8 @@ use crate::net::voice::VoiceMesh;
 use crate::passphrase;
 use crate::proto::PeerId;
 use crate::room::Room;
+use crate::session::{self, Access, RoomBinder};
+use std::sync::Arc;
 
 /// Adı verilmeyen odaların adı. tincan ile aynı: iki istemci aynı odada buluşabilsin.
 pub const UNNAMED_ROOM: &str = "tincan";
@@ -129,7 +131,7 @@ pub async fn host(
     let (voice, voice_error) = voice_or_reason(&endpoint, me, voice);
 
     let mut session = Coordinator::spawn(
-        endpoint,
+        endpoint.clone(),
         room,
         admission,
         nickname,
@@ -139,9 +141,26 @@ pub async fn host(
     if let Some(name) = room_name {
         session.invite_code = name.to_string();
     }
-    session.passphrase = (!password.is_empty()).then_some(password);
+    session.passphrase = (!password.is_empty()).then_some(password.clone());
+
+    let access = match room_name {
+        Some(name) => Access::Named {
+            name: name.to_string(),
+            passphrase: password,
+        },
+        None => Access::Invite {
+            passphrase: password,
+        },
+    };
+    let options = session::Options::new(
+        endpoint,
+        nickname,
+        access,
+        voice.as_ref().map(|v| v.mesh.clone()),
+        relay_binder(relays),
+    );
     Ok(Started {
-        session,
+        session: session::supervise(session, options),
         voice,
         voice_error,
     })
@@ -184,7 +203,7 @@ pub async fn join(
     let (voice, voice_error) = voice_or_reason(&endpoint, me, voice);
     let target_id = endpoint::to_endpoint_id(&coordinator)?;
     let mut session = Client::connect(
-        endpoint,
+        endpoint.clone(),
         target_id,
         &key,
         nickname,
@@ -192,11 +211,54 @@ pub async fn join(
     )
     .await?;
     session.invite_code = invite::invite_for(&parsed);
-    session.passphrase = (!passphrase.is_empty()).then_some(passphrase);
+    session.passphrase = (!passphrase.is_empty()).then_some(passphrase.clone());
+
+    // Host göçü: koordinatör ayrılırsa gözetmen halefe geçer.
+    let (access, binder) = match &parsed {
+        Target::Code(_) => (Access::Invite { passphrase }, relay_binder(relays)),
+        Target::Room(name) => (
+            Access::Named {
+                name: name.clone(),
+                passphrase,
+            },
+            relay_binder(relays),
+        ),
+        Target::RelayRoom { room, relay } => (
+            Access::Named {
+                name: room.clone().unwrap_or_else(|| UNNAMED_ROOM.to_string()),
+                passphrase,
+            },
+            own_relay_binder(relay.clone()),
+        ),
+    };
+    let options = session::Options::new(
+        endpoint,
+        nickname,
+        access,
+        voice.as_ref().map(|v| v.mesh.clone()),
+        binder,
+    );
     Ok(Started {
-        session,
+        session: session::supervise(session, options),
         voice,
         voice_error,
+    })
+}
+
+/// Halef, odanın kimliğini aynı relay listesiyle üstlenir.
+fn relay_binder(relays: &RelayList) -> RoomBinder {
+    let relays = relays.clone();
+    Arc::new(move |secret| {
+        let relays = relays.clone();
+        Box::pin(async move { endpoint::bind_with_relays(Some(secret), &relays).await })
+    })
+}
+
+/// Kendi relay'inde açılmış bir oda: halef de aynı relay'de açar.
+fn own_relay_binder(relay: iroh::RelayUrl) -> RoomBinder {
+    Arc::new(move |secret| {
+        let relay = relay.clone();
+        Box::pin(async move { endpoint::bind_on_relay(Some(secret), &relay).await })
     })
 }
 

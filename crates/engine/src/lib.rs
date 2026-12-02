@@ -16,6 +16,7 @@
 pub mod audio;
 pub mod config;
 pub mod net;
+pub mod session;
 pub mod start;
 
 pub use discovery::{invite, passphrase};

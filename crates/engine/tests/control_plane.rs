@@ -771,13 +771,14 @@ async fn host_quitting_notifies_and_gracefully_disconnects_guest() -> Result<()>
     // Host quits.
     host.commands.send(Command::Quit).await?;
 
-    // Guest should receive the notice and disconnection.
+    // Oda kapanmaz: misafir devir mesajını (halef kendisi, epoch 2) ve ardından
+    // bağlantının kapandığını görür (MIMARI.md §7.3).
     let deadline = tokio::time::Instant::now() + PATIENCE;
-    let mut saw_notice = false;
+    let mut handover = None;
     let mut saw_disconnect = false;
     while let Ok(Some(event)) = tokio::time::timeout_at(deadline, guest.events.recv()).await {
         match event {
-            Event::Notice(text) if text.contains("the coordinator left") => saw_notice = true,
+            Event::Handover { successor, epoch } => handover = Some((successor, epoch)),
             Event::Disconnected(_) => {
                 saw_disconnect = true;
                 break;
@@ -785,7 +786,11 @@ async fn host_quitting_notifies_and_gracefully_disconnects_guest() -> Result<()>
             _ => {}
         }
     }
-    assert!(saw_notice, "guest should have received the closing notice");
+    assert_eq!(
+        handover,
+        Some((guest.me, 2)),
+        "guest should have been named the successor"
+    );
     assert!(
         saw_disconnect,
         "guest should have received Event::Disconnected"

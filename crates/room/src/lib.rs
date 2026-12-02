@@ -5,8 +5,9 @@
 //! messages.
 
 pub mod auth;
+pub mod succession;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use anyhow::{Result, bail, ensure};
 
@@ -18,8 +19,14 @@ const CHAT_HISTORY: usize = 200;
 pub struct Room {
     name: String,
     channels: Vec<String>,
-    /// BTreeMap so the roster order is identical on every client (deterministic by id).
+    /// Kimliğe göre kayıtlar. Liste sırası `order`dan gelir (katılım sırası).
     peers: BTreeMap<PeerId, PeerInfo>,
+    /// Katılım sırası → kimlik. Koordinatör ayrılırsa halef bu sıradaki ilk kişidir.
+    order: BTreeMap<u64, PeerId>,
+    seq_of: HashMap<PeerId, u64>,
+    next_seq: u64,
+    /// Koordinatör dönemi: oda açıldığında 1, her devirde +1.
+    epoch: u64,
     chat: VecDeque<ChatLine>,
 }
 
@@ -36,16 +43,60 @@ impl Room {
             name: name.into(),
             channels,
             peers: BTreeMap::new(),
+            order: BTreeMap::new(),
+            seq_of: HashMap::new(),
+            next_seq: 0,
+            epoch: 1,
             chat: VecDeque::new(),
         })
+    }
+
+    /// Halefin elindeki kopyadan odayı yeniden kurar (MIMARI.md §7.3): aynı kanallar,
+    /// aynı katılım sırası, aynı sohbet geçmişi; `departed` (ayrılan koordinatör)
+    /// listeden çıkarılır ve dönem `epoch` olur.
+    pub fn restore(snapshot: &RoomSnapshot, epoch: u64, departed: &PeerId) -> Result<Self> {
+        let mut room = Self::new(snapshot.room_name.clone(), snapshot.channels.clone())?;
+        room.epoch = epoch;
+        for peer in snapshot.peers.iter().filter(|p| p.id != *departed) {
+            let seq = room.next_seq;
+            room.next_seq += 1;
+            room.order.insert(seq, peer.id);
+            room.seq_of.insert(peer.id, seq);
+            let mut peer = peer.clone();
+            if peer
+                .channel
+                .is_some_and(|c| c.0 as usize >= room.channels.len())
+            {
+                peer.channel = None;
+            }
+            room.peers.insert(peer.id, peer);
+        }
+        room.chat = snapshot
+            .recent_chat
+            .iter()
+            .rev()
+            .take(CHAT_HISTORY)
+            .rev()
+            .cloned()
+            .collect();
+        Ok(room)
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch
     }
 
     pub fn channels(&self) -> &[String] {
         &self.channels
     }
 
+    /// Katılım sırasıyla üyeler.
     pub fn roster(&self) -> Vec<PeerInfo> {
-        self.peers.values().cloned().collect()
+        self.order
+            .values()
+            .filter_map(|id| self.peers.get(id))
+            .cloned()
+            .collect()
     }
 
     pub fn snapshot(&self) -> RoomSnapshot {
@@ -76,6 +127,20 @@ impl Room {
     /// Returns the final display name, which may have been altered to break a clash.
     pub fn join(&mut self, id: PeerId, requested_name: &str) -> Result<String> {
         let name = self.sanitize_name(&id, requested_name)?;
+        // Yeniden bağlanan, sıradaki yerini korur; yeni gelen sona eklenir. Sıra
+        // numarası yalnızca burada, koordinatörün tek iş parçacıklı durumunda verilir:
+        // eşzamanlı iki katılım aynı numarayı alamaz (MIMARI.md §7.5).
+        if !self.seq_of.contains_key(&id) {
+            let seq = self.next_seq;
+            self.next_seq += 1;
+            self.order.insert(seq, id);
+            self.seq_of.insert(id, seq);
+        }
+        // Yeniden bağlanan (ör. host göçünden sonra) kanalını ve susturma durumunu korur.
+        if let Some(existing) = self.peers.get_mut(&id) {
+            existing.name = name.clone();
+            return Ok(name);
+        }
         self.peers.insert(
             id,
             PeerInfo {
@@ -91,6 +156,9 @@ impl Room {
     }
 
     pub fn leave(&mut self, id: &PeerId) -> Option<PeerInfo> {
+        if let Some(seq) = self.seq_of.remove(id) {
+            self.order.remove(&seq);
+        }
         self.peers.remove(id)
     }
 
@@ -262,10 +330,12 @@ mod tests {
             1,
             "one identity must not be listed twice"
         );
+        // Host göçünden sonra yeniden bağlanan, kanalını ve susturma durumunu korur;
+        // arayüzler kendi durumlarını oda listesinden okuduğu için tutarlılık bozulmaz.
         assert_eq!(
             room.get(&id(1)).unwrap().channel,
-            None,
-            "state must be reset"
+            Some(ChannelId(1)),
+            "state must survive a reconnect"
         );
     }
 
@@ -419,5 +489,86 @@ mod tests {
         assert_eq!(snapshot.peers.len(), 1);
         assert_eq!(snapshot.peers[0].channel, Some(ChannelId(1)));
         assert_eq!(snapshot.recent_chat.len(), 1);
+    }
+
+    fn order(room: &Room) -> Vec<u8> {
+        room.roster().iter().map(|p| p.id.0[0]).collect()
+    }
+
+    /// Liste katılım sırasıyla gelir; kimlik sırasına göre değil.
+    #[test]
+    fn the_roster_is_in_join_order() {
+        let mut room = Room::new("r", vec!["genel".into()]).unwrap();
+        for n in [9, 3, 7] {
+            room.join(id(n), &format!("p{n}")).unwrap();
+        }
+        assert_eq!(order(&room), vec![9, 3, 7]);
+        assert_eq!(room.epoch(), 1);
+    }
+
+    /// Yeniden bağlanan yerini korur; ayrılıp gelen sona geçer.
+    #[test]
+    fn a_reconnect_keeps_its_place_but_a_rejoin_goes_last() {
+        let mut room = Room::new("r", vec!["genel".into()]).unwrap();
+        for n in [1, 2, 3] {
+            room.join(id(n), "x").unwrap();
+        }
+        room.join(id(1), "x").unwrap();
+        assert_eq!(order(&room), vec![1, 2, 3], "yeniden bağlanma");
+        room.leave(&id(1));
+        room.join(id(1), "x").unwrap();
+        assert_eq!(order(&room), vec![2, 3, 1], "ayrılıp gelen sona");
+    }
+
+    /// Halef, ayrılan koordinatör olmadan, aynı sıra ve aynı sohbetle odayı kurar.
+    #[test]
+    fn a_successor_restores_the_room_from_its_copy() {
+        let mut room = Room::new("akşam", vec!["genel".into(), "oyun".into()]).unwrap();
+        for n in [1, 2, 3] {
+            room.join(id(n), &format!("p{n}")).unwrap();
+        }
+        room.switch_channel(&id(2), Some(ChannelId(1))).unwrap();
+        room.post_chat(&id(2), ChannelId(0), "selam", 10).unwrap();
+        let copy = room.snapshot();
+
+        let restored = Room::restore(&copy, 2, &id(1)).unwrap();
+        assert_eq!(restored.epoch(), 2);
+        assert_eq!(order(&restored), vec![2, 3]);
+        assert_eq!(restored.get(&id(2)).unwrap().channel, Some(ChannelId(1)));
+        assert_eq!(restored.snapshot().recent_chat.len(), 1);
+        assert_eq!(restored.channels(), copy.channels.as_slice());
+
+        // Yeni gelen, geri yüklenen odada da sona eklenir.
+        let mut restored = restored;
+        restored.join(id(4), "p4").unwrap();
+        assert_eq!(order(&restored), vec![2, 3, 4]);
+    }
+
+    /// Bir anlık görüntüdeki geçersiz kanal geri yüklemeyi bozmaz.
+    #[test]
+    fn a_corrupt_channel_in_the_copy_is_dropped_not_fatal() {
+        let mut room = Room::new("r", vec!["genel".into()]).unwrap();
+        room.join(id(1), "a").unwrap();
+        room.join(id(2), "b").unwrap();
+        let mut copy = room.snapshot();
+        copy.peers[1].channel = Some(ChannelId(9));
+        let restored = Room::restore(&copy, 2, &id(1)).unwrap();
+        assert_eq!(restored.get(&id(2)).unwrap().channel, None);
+    }
+
+    /// MIMARI.md §7.5: art arda katılımlar asla aynı sırayı almaz; sıra boşlukları
+    /// (ayrılanlar) sonrakileri etkilemez.
+    #[test]
+    fn join_sequence_numbers_are_never_reused() {
+        let mut room = Room::new("r", vec!["genel".into()]).unwrap();
+        for n in 1..=50u8 {
+            room.join(id(n), "x").unwrap();
+            if n % 3 == 0 {
+                room.leave(&id(n - 1));
+            }
+        }
+        let seqs: std::collections::HashSet<u64> = room.seq_of.values().copied().collect();
+        assert_eq!(seqs.len(), room.seq_of.len(), "her üyenin sırası tek");
+        assert_eq!(room.order.len(), room.peers.len());
     }
 }

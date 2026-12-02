@@ -34,6 +34,7 @@ use crate::invite;
 use crate::proto::forward;
 use crate::proto::{self, MAX_MESSAGE_BYTES, PeerId, ToCoordinator, ToPeer, VoiceHeader};
 use crate::room::Room;
+use crate::room::succession;
 
 /// Depth of the broadcast channel. A slow client that falls this far behind is
 /// resynchronised with a full roster to keep it consistent.
@@ -79,6 +80,10 @@ async fn read_msg<T: DeserializeOwned>(stream: &mut RecvStream) -> Result<T> {
 
 pub(crate) struct Shared {
     room: Mutex<Room>,
+    /// Koordinatörün üye kimliği (oda listesinde).
+    coordinator: PeerId,
+    /// Odanın kimlik anahtarı; halef bununla aynı kimliği üstlenir.
+    room_key: [u8; 32],
     /// Her bağlı istemcinin kontrol bağlantısı: koordinatör üzerinden iletim için.
     links: std::sync::Mutex<HashMap<PeerId, Connection>>,
     /// The broadcast that reaches every connected peer **and** the host's own
@@ -155,11 +160,36 @@ impl Coordinator {
         voice: Option<VoiceMesh>,
     ) -> Result<Session> {
         let me = to_peer_id(endpoint.id());
-        let invite_code = invite::encode(&me.0);
-
         let mut room = room;
         room.join(me, host_name)
             .context("the host nickname is invalid")?;
+        Self::start(endpoint, room, admission, me, voice).await
+    }
+
+    /// Halef olarak devralır (MIMARI.md §7.3). `endpoint` odanın kimliğiyle (oda
+    /// anahtarı) açılmıştır; `room` halefin elindeki kopyadan geri yüklenmiş durumdur ve
+    /// yerel üye `me` (halefin kendi kimliği) zaten içindedir. Ses mesh'i halefin kendi
+    /// uç noktasında kalır; bu uç nokta yalnızca kontrol bağlantılarını karşılar.
+    pub async fn resume(
+        endpoint: Endpoint,
+        room: Room,
+        admission: Admission,
+        me: PeerId,
+    ) -> Result<Session> {
+        anyhow::ensure!(room.get(&me).is_some(), "halef geri yüklenen odada yok");
+        Self::start(endpoint, room, admission, me, None).await
+    }
+
+    async fn start(
+        endpoint: Endpoint,
+        room: Room,
+        admission: Admission,
+        me: PeerId,
+        voice: Option<VoiceMesh>,
+    ) -> Result<Session> {
+        let invite_code = invite::encode(&to_peer_id(endpoint.id()).0);
+        let room_key = endpoint.secret_key().to_bytes();
+        let epoch = room.epoch();
 
         let (broadcast_tx, _) = broadcast::channel(BROADCAST_DEPTH);
         let shared = Arc::new(Shared {
@@ -167,6 +197,8 @@ impl Coordinator {
             links: std::sync::Mutex::new(HashMap::new()),
             broadcast: broadcast_tx,
             admission,
+            coordinator: me,
+            room_key,
         });
 
         let (event_tx, event_rx) = mpsc::channel(EVENT_DEPTH);
@@ -178,10 +210,32 @@ impl Coordinator {
             .send(Event::Welcome { me, room: snapshot })
             .await
             .ok();
+        event_tx
+            .send(Event::Session {
+                coordinator: me,
+                epoch,
+                room_key,
+            })
+            .await
+            .ok();
         tokio::spawn(pump_broadcast_to_ui(
             shared.broadcast.subscribe(),
             event_tx.clone(),
         ));
+
+        // Heartbeat: herkes koordinatörün hayatta olduğunu bilsin (MIMARI.md §7.3).
+        let beating = Arc::downgrade(&shared);
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(succession::HEARTBEAT_INTERVAL);
+            loop {
+                ticker.tick().await;
+                let Some(shared) = beating.upgrade() else {
+                    return;
+                };
+                let epoch = shared.room.lock().await.epoch();
+                let _ = shared.broadcast.send(ToPeer::Heartbeat { epoch });
+            }
+        });
 
         tokio::spawn(accept_loop(endpoint.clone(), Some(shared.clone()), voice));
         tokio::spawn(host_commands(shared, command_rx, event_tx, endpoint, me));
@@ -206,9 +260,22 @@ async fn host_commands(
 ) {
     while let Some(command) = commands.recv().await {
         if matches!(command, Command::Quit) {
-            let _ = shared.broadcast.send(ToPeer::Notice {
-                text: "the room is closing — the coordinator left".into(),
-            });
+            // Oda kapanmaz: katılım sırasında bir sonraki kişi devralır.
+            let handover = {
+                let room = shared.room.lock().await;
+                succession::successor(&room.roster(), &me)
+                    .map(|successor| (successor, room.epoch() + 1))
+            };
+            match handover {
+                Some((successor, epoch)) => {
+                    let _ = shared.broadcast.send(ToPeer::Handover { successor, epoch });
+                }
+                None => {
+                    let _ = shared.broadcast.send(ToPeer::Notice {
+                        text: "the room is closing — the coordinator left".into(),
+                    });
+                }
+            }
             // A short breath so the broadcast reaches the clients.
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             // Before saying so: once the room has closed the interface exits, and the
@@ -340,10 +407,10 @@ async fn serve_peer(shared: Arc<Shared>, conn: Connection, peer: PeerId) -> Resu
         return reject(send, "wrong room password").await;
     }
 
-    let (display_name, snapshot) = {
+    let (display_name, snapshot, epoch) = {
         let mut room = shared.room.lock().await;
         match room.join(peer, &name) {
-            Ok(display_name) => (display_name, room.snapshot()),
+            Ok(display_name) => (display_name, room.snapshot(), room.epoch()),
             Err(err) => {
                 let reason = err.to_string();
                 drop(room);
@@ -357,6 +424,9 @@ async fn serve_peer(shared: Arc<Shared>, conn: Connection, peer: PeerId) -> Resu
         &ToPeer::Welcome {
             you: peer,
             room: snapshot,
+            coordinator: shared.coordinator,
+            epoch,
+            room_key: shared.room_key,
         },
     )
     .await?;
@@ -589,8 +659,22 @@ impl Client {
         )
         .await?;
 
-        let (me, snapshot) = match read_msg::<ToPeer>(&mut recv).await? {
-            ToPeer::Welcome { you, room } => (you, room),
+        let (me, snapshot, session_info) = match read_msg::<ToPeer>(&mut recv).await? {
+            ToPeer::Welcome {
+                you,
+                room,
+                coordinator,
+                epoch,
+                room_key,
+            } => (
+                you,
+                room,
+                Event::Session {
+                    coordinator,
+                    epoch,
+                    room_key,
+                },
+            ),
             ToPeer::Rejected { reason } => bail!("you were not let into the room: {reason}"),
             _ => bail!("unexpected reply"),
         };
@@ -602,6 +686,7 @@ impl Client {
             .send(Event::Welcome { me, room: snapshot })
             .await
             .ok();
+        event_tx.send(session_info).await.ok();
 
         // The joining side must answer voice connections too: the mesh is two-way.
         if let Some(mesh) = voice {
@@ -644,7 +729,10 @@ async fn client_reader(mut recv: RecvStream, events: mpsc::Sender<Event>, endpoi
             }
         }
     }
-    endpoint.close().await;
+    // Uç nokta kapatılmaz: host göçünde aynı uç noktayla yeni koordinatöre bağlanılır
+    // ve ses mesh'i onun üzerinden akmaya devam eder. Kapatmak, kullanıcı gerçekten
+    // ayrıldığında (`Command::Quit`) yazıcının işidir.
+    let _ = endpoint;
 }
 
 async fn client_writer(
@@ -669,10 +757,13 @@ async fn client_writer(
             let _ = events
                 .send(Event::Disconnected("you left the room".into()))
                 .await;
-            break;
+            endpoint.close().await;
+            return;
         }
     }
-    endpoint.close().await;
+    // Komut kanalı kapandı (gözetmen yeni koordinatöre geçti) ya da yazılamadı: yalnızca
+    // bu bağlantıyı bırak; uç nokta yeni bağlantılar için açık kalır.
+    conn.close(0u32.into(), b"birakildi");
 }
 
 // ── Conversions ────────────────────────────────────────────────────────────────
@@ -694,6 +785,8 @@ fn wire_to_event(message: ToPeer) -> Option<Event> {
         ToPeer::Chat(line) => Some(Event::Chat(line)),
         ToPeer::Notice { text } => Some(Event::Notice(text)),
         ToPeer::Rejected { reason } => Some(Event::Disconnected(reason)),
+        ToPeer::Heartbeat { epoch } => Some(Event::Heartbeat { epoch }),
+        ToPeer::Handover { successor, epoch } => Some(Event::Handover { successor, epoch }),
         // Welcome and Challenge are only meaningful during the handshake.
         ToPeer::Welcome { .. } | ToPeer::Challenge { .. } => None,
     }

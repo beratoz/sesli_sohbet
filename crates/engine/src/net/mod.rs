@@ -40,6 +40,22 @@ pub enum Event {
     /// The session is over — the coordinator shut down, the link dropped, or we were
     /// rejected.
     Disconnected(String),
+    /// İç olay (arayüzler yok sayabilir): oturumun koordinatörü, dönemi ve odanın kimlik
+    /// anahtarı. `Welcome`'ın hemen ardından gelir; host göçü için gerekir.
+    Session {
+        coordinator: PeerId,
+        epoch: u64,
+        room_key: [u8; 32],
+    },
+    /// İç olay: koordinatör hayatta.
+    Heartbeat {
+        epoch: u64,
+    },
+    /// İç olay: koordinatör ayrılıyor; `successor` yeni koordinatör.
+    Handover {
+        successor: PeerId,
+        epoch: u64,
+    },
 }
 
 /// Where the interface holds on to the control plane.

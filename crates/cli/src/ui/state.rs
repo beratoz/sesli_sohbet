@@ -346,6 +346,8 @@ impl App {
                 self.push(Line::Notice { text, at });
             }
             Event::Disconnected(reason) => self.ended = Some(reason),
+            // Host göçü için iç olaylar; terminal arayüzü bunları kullanmıyor.
+            Event::Session { .. } | Event::Heartbeat { .. } | Event::Handover { .. } => {}
         }
     }
 

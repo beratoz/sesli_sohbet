@@ -545,6 +545,8 @@ impl Controller {
                 self.close_live(&reason);
                 return;
             }
+            // Göç için iç olaylar: oturum gözetmeni (engine::session) bunları kendisi işler.
+            Event::Session { .. } | Event::Heartbeat { .. } | Event::Handover { .. } => return,
         }
 
         // Odaya ilk girişte "genel" kanalına otomatik katıl: arkadaşlar çoğu zaman
@@ -952,8 +954,27 @@ mod tests {
                 v.voice_error.clone()
             }
         );
-        guest_tx.send(Msg::Quit).unwrap();
+
+        // Host göçü: host ayrılır, misafir odada kalır ve koordinatör olur.
         host_tx.send(Msg::Quit).unwrap();
+        wait_for(&guest_view, "misafir devraldı", |v| {
+            v.screen == 2
+                && v.channels.first().is_some_and(|c| c.members.len() == 1)
+                && v.chat
+                    .iter()
+                    .any(|l| l.text.contains("odayı artık sen yürütüyorsun"))
+        })
+        .await;
+        assert!(
+            guest_view
+                .lock()
+                .unwrap()
+                .chat
+                .iter()
+                .any(|l| l.text == "merhaba"),
+            "sohbet geçmişi devirden sağ çıktı"
+        );
+        guest_tx.send(Msg::Quit).unwrap();
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }

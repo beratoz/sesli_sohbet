@@ -1736,6 +1736,7 @@ dependencies = [
  "iroh",
  "jitter",
  "mixer",
+ "n0-future",
  "net",
  "opus",
  "proto",

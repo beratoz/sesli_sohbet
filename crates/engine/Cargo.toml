@@ -28,6 +28,7 @@ tracing.workspace = true
 [dev-dependencies]
 iroh = { workspace = true, features = ["test-utils"] }
 tracing-subscriber.workspace = true
+n0-future.workspace = true
 # Yalnızca examples/ (loopback, ping) için
 opus.workspace = true
 bytes.workspace = true

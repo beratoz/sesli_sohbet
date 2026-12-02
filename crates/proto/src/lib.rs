@@ -16,7 +16,10 @@ use serde::{Deserialize, Serialize};
 ///
 /// Version 1: the password proof became a MAC under an Argon2id-stretched key. A /0 peer
 /// would fail the handshake with a misleading "wrong password", so the two do not meet.
-pub const ALPN: &[u8] = b"tincan/control/1";
+///
+/// Version 2 (sesli): host göçü — `Welcome` epoch ve oda anahtarını taşır; `Heartbeat`
+/// ve `Handover` eklendi; oda listesi katılım sırasıyla gelir (MIMARI.md §7).
+pub const ALPN: &[u8] = b"sesli/control/2";
 
 /// Control-plane versions this one has replaced. A peer arriving on one is not let in,
 /// but it is told why: the room answers with `ToPeer::Rejected` and an update notice
@@ -24,7 +27,7 @@ pub const ALPN: &[u8] = b"tincan/control/1";
 ///
 /// To retire a version: give `ALPN` a new number, add the old one here, and keep the
 /// encoding of `ToPeer::Rejected` exactly as it is, since the old peer is the one reading it.
-pub const RETIRED_CONTROL_ALPNS: &[&[u8]] = &[];
+pub const RETIRED_CONTROL_ALPNS: &[&[u8]] = &[b"tincan/control/1"];
 
 /// The update notice for a peer that arrived on `alpn`, if that version is retired.
 pub fn retired_notice(alpn: &[u8], retired: &[&[u8]]) -> Option<String> {
@@ -190,6 +193,16 @@ pub enum ToPeer {
     Welcome {
         you: PeerId,
         room: RoomSnapshot,
+        /// Koordinatörün oda listesindeki (üye) kimliği. İlk koordinatörde oda kimliğiyle
+        /// aynıdır; devirden sonra halefin kendi kimliğidir.
+        coordinator: PeerId,
+        /// Kaçıncı koordinatör döneminde olduğumuz (her devirde +1).
+        epoch: u64,
+        /// Odanın kimlik anahtarı (koordinatörün uç nokta anahtarı). Koordinatör
+        /// ayrılırsa halefi bu anahtarla aynı kimliği üstlenir; böylece davet kodu ve
+        /// oda adı değişmez (MIMARI.md §7.3, ADR-007). Odaya kabul edilen herkes
+        /// güvenilir sayılır: bu anahtarı bilen koordinatör olabilir.
+        room_key: [u8; 32],
     },
     /// Its encoding must never change: peers on a retired version read it too
     /// (see `RETIRED_CONTROL_ALPNS`).
@@ -200,6 +213,9 @@ pub enum ToPeer {
     ///
     /// A full list rather than a delta: in a six-person room the list is a few hundred
     /// bytes, and in exchange client state can never drift out of sync.
+    ///
+    /// Liste **katılım sırasıyla** gelir: koordinatör ayrılırsa listede ondan sonraki
+    /// ilk kişi halefidir (MIMARI.md §7.3).
     Roster {
         peers: Vec<PeerInfo>,
     },
@@ -207,6 +223,16 @@ pub enum ToPeer {
     /// System lines such as "X joined the room".
     Notice {
         text: String,
+    },
+    /// Koordinatör hayatta (1 sn'de bir). Gelmezse halef seçimi başlar.
+    Heartbeat {
+        epoch: u64,
+    },
+    /// Koordinatör ayrılıyor ya da daha iyi bir adaya devrediyor: `successor` yeni
+    /// koordinatör olur, `epoch` onun dönemidir. Diğerleri ona yeniden bağlanır.
+    Handover {
+        successor: PeerId,
+        epoch: u64,
     },
 }
 
@@ -262,6 +288,14 @@ mod tests {
                         at: 1_700_000_000,
                     }],
                 },
+                coordinator: PeerId([1; 32]),
+                epoch: 3,
+                room_key: [9; 32],
+            },
+            ToPeer::Heartbeat { epoch: 3 },
+            ToPeer::Handover {
+                successor: PeerId([2; 32]),
+                epoch: 4,
             },
             ToPeer::Roster {
                 peers: vec![sample_peer(3)],

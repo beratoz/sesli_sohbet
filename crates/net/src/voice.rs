@@ -41,6 +41,9 @@ struct Shared {
     channel: Mutex<Option<ChannelId>>,
     /// Outgoing frame counter.
     seq: AtomicU32,
+    /// Gelen ses bağlantılarını karşılayan döngü başlatıldı mı? (Yeniden bağlanmada ikinci
+    /// bir döngü açılmasın.)
+    accepting: std::sync::atomic::AtomicBool,
     /// Koordinatör ve ona giden kontrol bağlantısı (yalnızca katılan tarafta). Doğrudan
     /// ulaşılamayan eşlere ses bunun üzerinden de gider (MIMARI.md §6).
     hub: std::sync::Mutex<Option<(PeerId, Connection)>>,
@@ -151,6 +154,7 @@ impl VoiceMesh {
             connections: Mutex::new(HashMap::new()),
             channel: Mutex::new(None),
             seq: AtomicU32::new(0),
+            accepting: std::sync::atomic::AtomicBool::new(false),
             hub: std::sync::Mutex::new(None),
             members: std::sync::Mutex::new(HashSet::new()),
             via_hub: std::sync::Mutex::new(HashSet::new()),
@@ -329,6 +333,9 @@ impl VoiceMesh {
 /// On the coordinator the control plane's accept loop does this instead: two loops
 /// cannot listen on a single endpoint.
 pub fn spawn_accept(endpoint: Endpoint, mesh: VoiceMesh) {
+    if mesh.shared.accepting.swap(true, Ordering::SeqCst) {
+        return;
+    }
     tokio::spawn(async move {
         while let Some(incoming) = endpoint.accept().await {
             let mesh = mesh.clone();
@@ -452,6 +459,16 @@ impl VoiceMesh {
     /// Koordinatörü ve ona giden kontrol bağlantısını tanıtır (katılan tarafta). Bundan
     /// sonra doğrudan ulaşılamayan eşlere ses koordinatör üzerinden de gider, onlardan
     /// gelen ses de oradan alınır.
+    /// Koordinatörü unutur: bu eş artık kendisi koordinatör (host göçü) ya da odadan çıktı.
+    pub fn clear_hub(&self) {
+        if let Ok(mut slot) = self.shared.hub.lock() {
+            *slot = None;
+        }
+        if let Ok(mut set) = self.shared.via_hub.lock() {
+            set.clear();
+        }
+    }
+
     pub fn set_hub(&self, hub: PeerId, conn: Connection) {
         if let Ok(mut slot) = self.shared.hub.lock() {
             *slot = Some((hub, conn.clone()));
@@ -483,6 +500,15 @@ impl VoiceMesh {
                 let Some(shared) = shared.upgrade() else {
                     return;
                 };
+                // Koordinatör değiştiyse (host göçü) bu görev artık eski bağlantıya bakıyor.
+                let current = shared
+                    .hub
+                    .lock()
+                    .ok()
+                    .and_then(|hub| hub.as_ref().map(|(_, c)| c.stable_id()));
+                if current != Some(conn.stable_id()) {
+                    return;
+                }
                 if conn.close_reason().is_some() {
                     if let Ok(mut set) = shared.via_hub.lock() {
                         set.clear();

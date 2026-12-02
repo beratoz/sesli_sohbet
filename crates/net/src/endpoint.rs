@@ -348,6 +348,19 @@ pub async fn bind_offline_as(identity: SecretKey) -> Result<Endpoint> {
         .context("could not open the test endpoint")
 }
 
+/// Testler için: internetsiz bir uç nokta kurucusu (relay yok, keşif yok). Test kendi
+/// adres defterini (`address_lookup`) ekler; host göçü testleri yeni koordinatörün
+/// adresini oradan duyurur.
+pub fn offline_builder(identity: Option<SecretKey>) -> Builder {
+    let mut builder = Endpoint::builder(presets::Minimal)
+        .alpns(alpns())
+        .relay_mode(RelayMode::Disabled);
+    if let Some(identity) = identity {
+        builder = builder.secret_key(identity);
+    }
+    builder
+}
+
 /// For tests: an endpoint with a hand-fed address book instead of a discovery service.
 ///
 /// In the voice mesh peers find each other from their identity, which in production is
