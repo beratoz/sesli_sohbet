@@ -49,6 +49,8 @@ pub async fn bind(identity: Option<SecretKey>) -> Result<Endpoint> {
     let mut builder = Endpoint::builder(presets::Minimal)
         .address_lookup(PkarrPublisher::n0_dns())
         .address_lookup(PkarrResolver::n0_dns())
+        // İkinci katman: n0'a ulaşılamazsa oda BitTorrent DHT'sinden de bulunur.
+        .address_lookup(crate::dht::DhtLookup)
         .alpns(alpns())
         .relay_mode(RelayMode::Default);
     if let Some(identity) = identity {
@@ -60,6 +62,7 @@ pub async fn bind(identity: Option<SecretKey>) -> Result<Endpoint> {
         .context("could not open the network interface")?;
     endpoint.online().await;
     mark_published(endpoint.id());
+    crate::dht::spawn_publisher(endpoint.clone());
     Ok(endpoint)
 }
 
@@ -149,7 +152,8 @@ pub fn relays_builder(identity: Option<SecretKey>, relays: &RelayList, discovery
     if discovery {
         builder = builder
             .address_lookup(PkarrPublisher::n0_dns())
-            .address_lookup(PkarrResolver::n0_dns());
+            .address_lookup(PkarrResolver::n0_dns())
+            .address_lookup(crate::dht::DhtLookup);
     }
     if let Some(identity) = identity {
         builder = builder.secret_key(identity);
@@ -180,6 +184,7 @@ pub async fn bind_with_relays(identity: Option<SecretKey>, relays: &RelayList) -
         );
     }
     mark_published(endpoint.id());
+    crate::dht::spawn_publisher(endpoint.clone());
     Ok(endpoint)
 }
 

@@ -57,6 +57,10 @@ libc = "0.2.189"
 n0-future = "0.3.2"
 # iroh'un kendi kullandığı sürüm (yeni indirme yok); CGNAT tespiti için
 portmapper = { version = "0.19", default-features = false }
+# İkinci keşif katmanı: adres kaydını BitTorrent Mainline DHT'sine de yaz (MIMARI.md §8)
+pkarr = { version = "9", default-features = false, features = ["dht"] }
+# iroh'un adres kaydı tipi (ağaçta zaten var, aynı sürüm)
+iroh-dns = "1.0.3"
 nnnoiseless = { version = "0.5.2", default-features = false }
 postcard = { version = "1.1.3", features = ["use-std"] }
 rand = "0.10.2"
