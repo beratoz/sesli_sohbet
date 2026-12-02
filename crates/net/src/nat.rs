@@ -170,8 +170,8 @@ mod tests {
         NatReport {
             udp: true,
             symmetric: Some(false),
-            public_v4: Some(ip("88.230.10.20")),
-            router_wan_v4: Some(ip("88.230.10.20")),
+            public_v4: Some(ip("203.0.113.20")),
+            router_wan_v4: Some(ip("203.0.113.20")),
             portmap: Some(true),
         }
     }
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn a_router_behind_another_nat_is_cgnat_too() {
-        for wan in ["10.20.30.40", "192.168.1.2", "88.230.99.1"] {
+        for wan in ["10.20.30.40", "192.168.1.2", "198.51.100.1"] {
             let r = NatReport {
                 router_wan_v4: Some(ip(wan)),
                 ..base()

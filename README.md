@@ -11,6 +11,7 @@ Arkadaş grupları için açık kaynaklı, sunucusuz, düşük gecikmeli ve hafi
 | [MIMARI.md](MIMARI.md) | Amaç, ilkeler, mimari, kararlar, yol haritası (**önce bunu okuyun**) |
 | [docs/measurements/](docs/measurements/) | Faz 0 ölçüm protokolü ve sonuçları |
 | [relay/](relay/) | Kendi relay sunucumuzu kurma rehberi (iroh-relay) |
+| [SECURITY.md](SECURITY.md) | Güvenlik modeli, bulunan ve kapatılan açıklar, bilinen sınırlar |
 | [reports/](reports/) | Mimariyi besleyen araştırma raporları |
 
 ## Kurulum

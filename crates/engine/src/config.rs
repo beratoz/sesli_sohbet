@@ -245,10 +245,7 @@ mod tests {
     fn home_is_the_fallback_on_unix() {
         let path = Config::default_path_for(false, env_of(&[("HOME", "/home/alice")]))
             .expect("HOME alone is enough");
-        assert_eq!(
-            path,
-            PathBuf::from("/home/alice/.config/droc/config.toml")
-        );
+        assert_eq!(path, PathBuf::from("/home/alice/.config/droc/config.toml"));
     }
 
     #[test]

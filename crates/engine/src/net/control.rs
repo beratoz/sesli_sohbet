@@ -39,6 +39,10 @@ use crate::room::succession::{self, HandoverPolicy, HostScore};
 /// Depth of the broadcast channel. A slow client that falls this far behind is
 /// resynchronised with a full roster to keep it consistent.
 const BROADCAST_DEPTH: usize = 512;
+/// Kimliği henüz doğrulanmamış (el sıkışması süren) bağlantıların üst sınırı.
+const MAX_PENDING_HANDSHAKES: usize = 32;
+/// El sıkışmanın (QUIC + kimlik kanıtı) tamamlanması için süre.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The interface event queue.
 const EVENT_DEPTH: usize = 256;
 /// How long `join --retry` waits between attempts to reach the room.
@@ -418,7 +422,16 @@ pub(crate) async fn accept_loop(
     control: Option<Arc<Shared>>,
     voice: Option<VoiceMesh>,
 ) {
+    // GÜVENLİK: kimliği doğrulanmamış bağlantılar sınırlı sayıda ve sınırlı süre
+    // bekletilir; aksi hâlde bağlantı açıp hiçbir şey göndermeyen biri (slowloris)
+    // koordinatörün kaynaklarını tüketebilirdi.
+    let pending = Arc::new(tokio::sync::Semaphore::new(MAX_PENDING_HANDSHAKES));
     while let Some(incoming) = endpoint.accept().await {
+        let Ok(permit) = pending.clone().try_acquire_owned() else {
+            debug!("çok fazla bekleyen bağlantı; yenisi reddedildi");
+            incoming.refuse();
+            continue;
+        };
         let control = control.clone();
         let voice = voice.clone();
         tokio::spawn(async move {
@@ -429,24 +442,30 @@ pub(crate) async fn accept_loop(
                     return;
                 }
             };
-            let alpn = match accepting.alpn().await {
-                Ok(alpn) => alpn,
-                Err(err) => {
-                    debug!("could not read the ALPN: {err:#}");
+            let established = tokio::time::timeout(HANDSHAKE_TIMEOUT, async {
+                let alpn = accepting.alpn().await?;
+                let conn = accepting.await?;
+                anyhow::Ok((alpn, conn))
+            })
+            .await;
+            let (alpn, conn) = match established {
+                Ok(Ok(pair)) => pair,
+                Ok(Err(err)) => {
+                    debug!("an incoming connection failed to establish: {err:#}");
                     return;
                 }
-            };
-            let conn = match accepting.await {
-                Ok(conn) => conn,
-                Err(err) => {
-                    debug!("an incoming connection failed to establish: {err:#}");
+                Err(_) => {
+                    debug!("an incoming connection timed out during the handshake");
                     return;
                 }
             };
 
             if alpn == proto::VOICE_ALPN {
                 match voice {
-                    Some(mesh) => mesh.accept(conn),
+                    Some(mesh) => {
+                        drop(permit);
+                        mesh.accept(conn)
+                    }
                     None => debug!("a voice connection arrived but audio is not enabled"),
                 }
                 return;
@@ -464,7 +483,7 @@ pub(crate) async fn accept_loop(
                 return;
             }
             let peer = to_peer_id(conn.remote_id());
-            if let Err(err) = serve_peer(shared.clone(), conn, peer).await {
+            if let Err(err) = serve_peer(shared.clone(), conn, peer, permit).await {
                 debug!("{} ile oturum bitti: {err:#}", peer.short());
             }
             // However the connection ends (gracefully or not), the roster is cleaned.
@@ -501,7 +520,12 @@ async fn reject(mut send: SendStream, reason: &str) -> Result<()> {
     Ok(())
 }
 
-async fn serve_peer(shared: Arc<Shared>, conn: Connection, peer: PeerId) -> Result<()> {
+async fn serve_peer(
+    shared: Arc<Shared>,
+    conn: Connection,
+    peer: PeerId,
+    permit: tokio::sync::OwnedSemaphorePermit,
+) -> Result<()> {
     let (mut send, mut recv) = conn
         .open_bi()
         .await
@@ -510,11 +534,16 @@ async fn serve_peer(shared: Arc<Shared>, conn: Connection, peer: PeerId) -> Resu
     let nonce = auth::random_nonce();
     write_msg(&mut send, &ToPeer::Challenge { nonce }).await?;
 
-    let hello: ToCoordinator = read_msg(&mut recv).await?;
+    // Kimlik kanıtı (Hello) sınırlı sürede gelmeli.
+    let hello: ToCoordinator = tokio::time::timeout(HANDSHAKE_TIMEOUT, read_msg(&mut recv))
+        .await
+        .context("the handshake timed out")??;
     let ToCoordinator::Hello { name, proof } = hello else {
         bail!("a different message arrived instead of the handshake");
     };
 
+    // El sıkışma bitti: bekleyen bağlantı sayacından düş.
+    drop(permit);
     if !shared.admission.admits(&nonce, &proof) {
         warn!("{} tried with the wrong password", peer.short());
         return reject(send, "wrong room password").await;

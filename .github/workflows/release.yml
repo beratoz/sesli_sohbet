@@ -32,6 +32,13 @@ jobs:
           rustup default stable
           rustc --version
 
+      - name: Bilinen güvenlik açığı taraması (RustSec)
+        shell: pwsh
+        # Bağımlılıklarda bilinen bir açık varsa sürüm yayımlanmaz.
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+
       - name: Testler
         shell: pwsh
         # audio-io ses donanımına dokunur; GitHub makinelerinde ses aygıtı yok.

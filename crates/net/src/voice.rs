@@ -191,6 +191,10 @@ impl VoiceMesh {
 
                 let connections = sender.connections.lock().await;
                 for (peer, conn) in connections.iter() {
+                    // Yalnızca kanaldaki üyelere (eski bağlantı artığı olmasın).
+                    if !sender.is_member(peer) {
+                        continue;
+                    }
                     // Datagram loss is normal for audio; failures pass quietly.
                     if let Err(err) = conn.send_datagram(frame.clone()) {
                         debug!("could not send audio to peer {}: {err}", peer.short());
@@ -205,10 +209,21 @@ impl VoiceMesh {
     }
 
     /// Adds an incoming voice connection to the mesh.
+    ///
+    /// GÜVENLİK: Yalnızca kanaldaki üyelerden gelen bağlantılar kabul edilir. Aksi hâlde
+    /// kişisel kimliğimizi bilen herkes (ör. odadan çıkmış biri) bağlanıp hem sesimizi
+    /// dinleyebilir (gönderilen ses bütün bağlantılara gider) hem de hoparlörümüze ses
+    /// çaldırabilirdi. Üye listesi bağlantıdan biraz sonra gelebileceği için kısa bir
+    /// süre beklenir.
     pub fn accept(&self, conn: Connection) {
         let peer = to_peer_id(conn.remote_id());
         let shared = self.shared.clone();
         tokio::spawn(async move {
+            if !shared.await_member(&peer).await {
+                debug!("üye olmayan {} ses bağlantısı reddedildi", peer.short());
+                conn.close(1u32.into(), b"uye degil");
+                return;
+            }
             debug!(
                 "voice connection established with {} (incoming)",
                 peer.short()
@@ -380,6 +395,10 @@ async fn read_loop(shared: Arc<Shared>, conn: Connection, peer: PeerId) {
 /// Bir ses datagramını ses hattına verir: doğrudan ya da koordinatör üzerinden gelmiş
 /// olsun. Aynı paket iki yoldan gelirse jitter buffer kopyayı atar.
 async fn deliver(shared: &Shared, peer: PeerId, datagram: &[u8]) {
+    // Üye olmayanın sesi çalınmaz.
+    if !shared.is_member(&peer) {
+        return;
+    }
     let Some((header, payload)) = VoiceHeader::parse(datagram) else {
         return; // Corrupt packet: drop it, do not tear the connection down.
     };
@@ -404,6 +423,9 @@ async fn deliver(shared: &Shared, peer: PeerId, datagram: &[u8]) {
 /// Yolların yeniden değerlendirilme aralığı. iroh'un yol seçimi (doğrudan / relay) bu
 /// hızda değişmez; daha sık bakmak boşa iş.
 const ROUTE_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Gelen bir ses bağlantısının sahibinin üye listesinde görünmesi için beklenen süre.
+const MEMBER_WAIT: Duration = Duration::from_secs(3);
 
 /// Kanalda (kendimiz hariç) bu kadar ya da daha fazla eş varsa, yani 7+ kişide, ses
 /// koordinatör üzerinden dağıtılır: konuşanın yüklemesi eş sayısından bağımsız
@@ -446,6 +468,28 @@ fn choose_via_hub(
 }
 
 impl Shared {
+    fn is_member(&self, peer: &PeerId) -> bool {
+        self.members
+            .lock()
+            .map(|m| m.contains(peer))
+            .unwrap_or(false)
+    }
+
+    /// `peer` kanaldaki üyelerden mi? Üye listesi gecikebileceği için `MEMBER_WAIT`
+    /// boyunca bekler.
+    async fn await_member(&self, peer: &PeerId) -> bool {
+        let deadline = tokio::time::Instant::now() + MEMBER_WAIT;
+        loop {
+            if self.is_member(peer) {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     /// Kanal kalabalıksa sesi tek kopya olarak koordinatöre "herkese" diye yollar ve
     /// koordinatörün üye kimliğini döndürür (ona ayrıca doğrudan gönderilmeli). Kanal
     /// küçükse ya da koordinatör bağlantısı yoksa `None`: olağan mesh gönderimi.

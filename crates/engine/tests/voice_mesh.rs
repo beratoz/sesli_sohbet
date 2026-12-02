@@ -284,3 +284,49 @@ async fn three_peers_form_a_full_mesh() -> Result<()> {
     assert!(heard, "audio between joiners must flow directly");
     Ok(())
 }
+
+/// GÜVENLİK: kanalda olmayan biri (ör. odadan çıkmış eski bir üye) kişisel kimliğimizi
+/// bilse bile ne sesimizi dinleyebilir ne de hoparlörümüze ses çaldırabilir.
+#[tokio::test]
+async fn a_stranger_can_neither_listen_nor_speak() -> Result<()> {
+    let mut a = node().await?;
+    let b = node().await?;
+    let stranger = node().await?;
+    introduce(&a, &b);
+    introduce(&a, &stranger);
+
+    let channel = Some(ChannelId(0));
+    a.mesh.set_membership(channel, vec![b.id]).await;
+
+    // Yabancı doğrudan A'ya ses bağlantısı açmaya çalışır.
+    let conn = stranger
+        .endpoint
+        .connect(a.endpoint.addr(), engine::proto::VOICE_ALPN)
+        .await;
+    if let Ok(conn) = conn {
+        // Doğru biçimli bir ses datagramı gönderir…
+        let mut datagram = vec![0u8; engine::proto::VoiceHeader::SIZE + 3];
+        engine::proto::VoiceHeader {
+            seq: 1,
+            channel: ChannelId(0),
+        }
+        .write_into(&mut datagram);
+        datagram[engine::proto::VoiceHeader::SIZE..].copy_from_slice(b"kot");
+        for _ in 0..20 {
+            let _ = conn.send_datagram(bytes::Bytes::from(datagram.clone()));
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // …ve A konuşurken sesini dinlemeye çalışır.
+        for _ in 0..20 {
+            a.microphone.send(b"gizli".to_vec()).await?;
+        }
+        let overheard = tokio::time::timeout(Duration::from_secs(4), conn.read_datagram()).await;
+        assert!(
+            !matches!(overheard, Ok(Ok(_))),
+            "yabancı A'nın sesini duymamalı"
+        );
+    }
+    let injected = tokio::time::timeout(Duration::from_millis(500), a.received.recv()).await;
+    assert!(injected.is_err(), "yabancının sesi A'da çalınmamalı");
+    Ok(())
+}
