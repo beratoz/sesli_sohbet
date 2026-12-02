@@ -181,6 +181,14 @@ pub enum ToCoordinator {
     },
     /// A graceful goodbye. Without it, the coordinator finds out when the link drops.
     Leave,
+    /// Üyenin koordinatörlüğe uygunluğu (MIMARI.md §7.4), ~10 sn'de bir. Koordinatör
+    /// belirgin şekilde daha iyi bir aday görürse odayı ona devreder.
+    Score {
+        hard_nat: bool,
+        direct_peers: u8,
+        peers: u8,
+        avg_rtt_ms: u16,
+    },
 }
 
 /// Coordinator → client.

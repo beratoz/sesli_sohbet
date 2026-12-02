@@ -83,6 +83,7 @@ button.toggle.on { background: #5a2a2a; border-color: var(--danger); }
 .peer.speaking .name { font-weight: 700; }
 .peer input[type=range] { width: 110px; }
 .peer button { width: 70px; padding: 4px 6px; }
+.peer button.hand-over { width: auto; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: #555; flex: none; transition: background 80ms; }
 .peer.speaking .dot { background: var(--accent); }
 .peer.muted .dot { background: #a33; }

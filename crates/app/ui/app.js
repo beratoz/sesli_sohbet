@@ -107,15 +107,21 @@ function peerRow(peer) {
     });
     const silence = el("button");
     silence.addEventListener("click", () => invoke("toggle_silence", { id: peer.id }));
-    row.append(slider, silence);
+    const handOver = el("button", "hand-over", "Devret");
+    handOver.title = "Odayı bu kişi yürütsün (sen katılan olarak devam edersin)";
+    handOver.addEventListener("click", () => invoke("hand_over", { id: peer.id }));
+    row.append(slider, silence, handOver);
   }
   return row;
 }
 
+/** Odayı biz mi yürütüyoruz? (Diğerlerine "Devret" düğmesi gösterilir.) */
+let coordinating = false;
+
 function updatePeerRow(row, peer) {
   row.classList.toggle("speaking", peer.speaking);
   row.classList.toggle("muted", peer.muted);
-  let label = peer.name + (peer.me ? " (sen)" : "");
+  let label = peer.name + (peer.me ? " (sen)" : "") + (peer.coordinator ? "  ★ odayı yürütüyor" : "");
   if (peer.deafened) label += "  · kulaklık kapalı";
   else if (peer.muted) label += "  · mikrofon kapalı";
   if (peer.afk) label += "  · uzakta";
@@ -124,6 +130,7 @@ function updatePeerRow(row, peer) {
     const slider = row.querySelector("input");
     if (dragging !== peer.id) slider.value = String(peer.volume);
     row.querySelector("button").textContent = peer.volume === 0 ? "Aç" : "Sustur";
+    row.querySelector(".hand-over").classList.toggle("hidden", !coordinating);
   }
 }
 
@@ -195,6 +202,7 @@ function render(view) {
   if (view.settingsStatus) $("s-status").textContent = view.settingsStatus;
 
   if (screen !== 2) return;
+  coordinating = view.coordinating;
   $("room-title").textContent = view.roomTitle;
   $("invite").value = view.passphrase ? `${view.inviteCode}  ·  parola: ${view.passphrase}` : view.inviteCode;
   renderChannels(view.channels);

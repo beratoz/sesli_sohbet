@@ -133,28 +133,34 @@ impl Member {
     }
 }
 
-/// Host + iki katılımcı, hepsi gözetmen altında.
+/// Host (oda kimliği + kişisel uç nokta, uygulamadaki gibi) ve iki katılımcı, hepsi
+/// gözetmen altında. Dönen ilk değer oda uç noktasıdır (davet kodu = onun kimliği).
 async fn room_of_three(dir: &Directory) -> Result<(Endpoint, Member, Member, Member)> {
-    let host_ep = endpoint(dir, None).await?;
-    let host_id = to_peer_id(host_ep.id());
-    let room = Room::new("akşam", vec!["genel".into(), "oyun".into()])?;
-    let inner = Coordinator::spawn(
-        host_ep.clone(),
+    let room_ep = endpoint(dir, None).await?;
+    let room_id = to_peer_id(room_ep.id());
+    let host_personal = endpoint(dir, None).await?;
+    let host_me = to_peer_id(host_personal.id());
+    let mut room = Room::new("akşam", vec!["genel".into(), "oyun".into()])?;
+    room.join(host_me, "host")?;
+    let inner = Coordinator::resume(
+        room_ep.clone(),
         room,
-        Admission::invite("", &host_id)?,
-        "host",
-        None,
+        Admission::invite("", &room_id)?,
+        host_me,
     )
     .await?;
-    let host = Member::new(session::supervise(inner, options(dir, &host_ep, "host")));
+    let host = Member::new(session::supervise(
+        inner,
+        options(dir, &host_personal, "host"),
+    ));
 
     let mut guests = Vec::new();
     for name in ["ayse", "mehmet"] {
         let ep = endpoint(dir, None).await?;
         let inner = Client::connect(
             ep.clone(),
-            host_ep.id(),
-            &Key::for_invite("", &host_id)?,
+            room_ep.id(),
+            &Key::for_invite("", &room_id)?,
             name,
             None,
         )
@@ -166,7 +172,7 @@ async fn room_of_three(dir: &Directory) -> Result<(Endpoint, Member, Member, Mem
     }
     let mehmet = guests.pop().unwrap();
     let ayse = guests.pop().unwrap();
-    Ok((host_ep, host, ayse, mehmet))
+    Ok((room_ep, host, ayse, mehmet))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -268,5 +274,42 @@ async fn when_the_host_vanishes_without_a_word_the_room_survives() -> Result<()>
             m.names() == ["ayse", "mehmet"]
         })
         .await?;
+    Ok(())
+}
+
+/// En iyi host / elle devir: koordinatör odayı başkasına verir ve kendisi aynı kişisel
+/// kimlikle katılan olarak sürer (MIMARI.md §7.4).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_coordinator_can_hand_the_room_over_and_stay() -> Result<()> {
+    let dir = Directory::default();
+    let (_room_ep, mut host, mut ayse, mut mehmet) = room_of_three(&dir).await?;
+    for member in [&mut host, &mut ayse, &mut mehmet] {
+        member.until("üç kişi", |m| m.roster.len() == 3).await?;
+    }
+    let host_me = host.me;
+
+    host.session
+        .commands
+        .send(Command::HandOver(ayse.me))
+        .await?;
+
+    ayse.until("ayşe devraldı", |m| {
+        m.notices
+            .iter()
+            .any(|n| n.contains("odayı artık sen yürütüyorsun"))
+            && m.roster.len() == 3
+    })
+    .await?;
+    host.until("host katılan olarak sürüyor", |m| {
+        m.notices.iter().any(|n| n.contains("yeniden bağlanıldı")) && m.roster.len() == 3
+    })
+    .await?;
+    mehmet
+        .until("mehmet yeni koordinatörde", |m| {
+            m.notices.iter().any(|n| n.contains("yeniden bağlanıldı")) && m.roster.len() == 3
+        })
+        .await?;
+    assert_eq!(host.me, host_me, "kişisel kimlik değişmedi");
+    assert_eq!(ayse.names()[0], "ayse", "yeni koordinatör listenin başında");
     Ok(())
 }

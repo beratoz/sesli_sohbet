@@ -25,6 +25,10 @@ pub enum Command {
     SetDeafened(bool),
     SetAfk(bool),
     Quit,
+    /// Kendi koordinatörlük puanımızı bildir (en iyi host seçimi için).
+    Score(crate::room::succession::HostScore),
+    /// Yalnızca koordinatör için: odayı bu üyeye devret ve katılan olarak sür.
+    HandOver(PeerId),
 }
 
 /// Events going out to the interface.

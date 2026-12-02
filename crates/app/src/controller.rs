@@ -14,6 +14,7 @@ use engine::config::Config;
 use engine::net::endpoint::RelayList;
 use engine::net::{Command, Event, Session};
 use engine::proto::{ChannelId, ChatLine, PeerId, PeerInfo};
+use engine::room::succession::HostScore;
 use engine::start::{self, Started, Voice, VoiceOptions};
 use tokio::sync::{mpsc, watch};
 
@@ -40,6 +41,8 @@ pub enum Msg {
     ToggleDeafen,
     Volume(String, f32),
     ToggleSilence(String),
+    /// Koordinatörlüğü bu üyeye devret (yalnızca koordinatörken).
+    HandOver(String),
     Leave,
     Settings(Settings),
     PttHeld(bool),
@@ -192,6 +195,8 @@ pub struct View {
     pub link_text: String,
     pub voice_error: String,
     pub settings_status: String,
+    /// Odayı biz yürütüyoruz: diğerlerine "Devret" gösterilir.
+    pub coordinating: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -214,6 +219,8 @@ pub struct PeerView {
     pub deafened: bool,
     pub afk: bool,
     pub volume: f32,
+    /// Odayı bu kişi yürütüyor (koordinatör).
+    pub coordinator: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -246,6 +253,11 @@ struct Live {
     levels: HashMap<PeerId, u8>,
     link_text: String,
     asked_for_channel: bool,
+    /// Odayı şu an yürüten üye (koordinatör).
+    coordinator: Option<PeerId>,
+    score_tick: u32,
+    /// CGNAT ya da simetrik NAT arkasındayız (ağ raporundan).
+    hard_nat: bool,
 }
 
 impl Live {
@@ -267,6 +279,9 @@ impl Live {
             levels: HashMap::new(),
             link_text: String::new(),
             asked_for_channel: false,
+            coordinator: None,
+            score_tick: 0,
+            hard_nat: false,
         }
     }
 
@@ -386,7 +401,14 @@ impl Controller {
                     if let Some(live) = self.live.as_mut()
                         && let Some(voice) = live.voice.as_ref()
                     {
-                        live.link_text = describe_link(&voice.mesh.link_status().await);
+                        let status = voice.mesh.link_status().await;
+                        live.link_text = describe_link(&status);
+                        // En iyi host seçimi için puanımızı ~10 sn'de bir bildir.
+                        live.score_tick += 1;
+                        if live.score_tick % SCORE_EVERY == 0 {
+                            let score = host_score(&status, live);
+                            let _ = live.session.commands.send(Command::Score(score)).await;
+                        }
                     }
                 }
             }
@@ -462,6 +484,13 @@ impl Controller {
                     live.gains.insert(peer, volume.clamp(0.0, MAX_VOLUME));
                     live.before_silence.remove(&peer);
                     push_gains(live);
+                }
+            }
+            Msg::HandOver(id) => {
+                if let Some(live) = self.live.as_ref()
+                    && let Some(peer) = parse_id(&id)
+                {
+                    let _ = live.session.commands.send(Command::HandOver(peer)).await;
                 }
             }
             Msg::ToggleSilence(id) => {
@@ -546,7 +575,8 @@ impl Controller {
                 return;
             }
             // Göç için iç olaylar: oturum gözetmeni (engine::session) bunları kendisi işler.
-            Event::Session { .. } | Event::Heartbeat { .. } | Event::Handover { .. } => return,
+            Event::Session { coordinator, .. } => live.coordinator = Some(coordinator),
+            Event::Heartbeat { .. } | Event::Handover { .. } => return,
         }
 
         // Odaya ilk girişte "genel" kanalına otomatik katıl: arkadaşlar çoğu zaman
@@ -701,6 +731,7 @@ fn fill_room(view: &mut View, live: &Live) {
     view.muted = live.muted();
     view.deafened = live.deafened();
     view.link_text = live.link_text.clone();
+    view.coordinating = live.coordinator == Some(live.me);
     view.voice_error = live.voice_error.clone().unwrap_or_default();
     view.channels = live
         .channels
@@ -725,6 +756,7 @@ fn fill_room(view: &mut View, live: &Live) {
                         deafened: p.deafened,
                         afk: p.afk,
                         volume: live.gains.get(&p.id).copied().unwrap_or(1.0),
+                        coordinator: live.coordinator == Some(p.id),
                     })
                     .collect(),
             }
@@ -763,6 +795,39 @@ fn fill_room(view: &mut View, live: &Live) {
 fn push_gains(live: &Live) {
     if let Some(voice) = live.voice.as_ref() {
         let _ = voice.io.peer_gains.send(live.gains.clone());
+    }
+}
+
+/// Puan bildirimi kaç saniyede bir (MIMARI.md §7.4).
+const SCORE_EVERY: u32 = 10;
+
+/// Kendi koordinatörlük puanımız: kanaldaki eşlere doğrudan bağlantı oranı ve gecikme.
+/// Zor NAT için şimdilik sezgi: hiç doğrudan bağlantı yokken relay kullanıyorsak.
+fn host_score(status: &engine::net::voice::LinkStatus, live: &Live) -> HostScore {
+    let peers = live
+        .voice_channel()
+        .map(|c| {
+            live.peers
+                .iter()
+                .filter(|p| p.channel == Some(c) && p.id != live.me)
+                .count()
+        })
+        .unwrap_or(0);
+    let rtts: Vec<u128> = status
+        .per_peer
+        .values()
+        .map(|l| l.rtt.as_millis())
+        .collect();
+    let avg = if rtts.is_empty() {
+        0
+    } else {
+        (rtts.iter().sum::<u128>() / rtts.len() as u128).min(u128::from(u16::MAX)) as u16
+    };
+    HostScore {
+        hard_nat: live.hard_nat || (status.relayed > 0 && status.direct == 0),
+        direct_peers: status.direct.min(255) as u8,
+        peers: peers.min(255) as u8,
+        avg_rtt_ms: avg,
     }
 }
 

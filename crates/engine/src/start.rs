@@ -120,24 +120,28 @@ pub async fn host(
         DEFAULT_CHANNELS.iter().map(|c| c.to_string()).collect(),
     )?;
 
-    let endpoint = endpoint::bind_with_relays(secret.as_ref().map(RoomSecret::identity), relays)
-        .await
-        .context("ağa bağlanılamadı")?;
+    // İki uç nokta: oda kimliği (kontrol düzlemi; host göçünde halefe geçer) ve kişisel
+    // kimlik (ses mesh'i ve oda listesindeki yerimiz). Böylece odayı açan da diğerleri
+    // gibidir: koordinatörlüğü devredince aynı kişisel kimlikle katılan olarak sürer.
+    let (room_endpoint, endpoint) = tokio::try_join!(
+        endpoint::bind_with_relays(secret.as_ref().map(RoomSecret::identity), relays),
+        endpoint::bind_with_relays(None, relays),
+    )
+    .context("ağa bağlanılamadı")?;
+    let room_id = endpoint::to_peer_id(room_endpoint.id());
     let me = endpoint::to_peer_id(endpoint.id());
     let admission = match &secret {
         Some(secret) => Admission::room(secret, &password)?,
-        None => Admission::invite(&password, &me)?,
+        None => Admission::invite(&password, &room_id)?,
     };
     let (voice, voice_error) = voice_or_reason(&endpoint, me, voice);
+    if let Some(voice) = voice.as_ref() {
+        crate::net::voice::spawn_accept(endpoint.clone(), voice.mesh.clone());
+    }
 
-    let mut session = Coordinator::spawn(
-        endpoint.clone(),
-        room,
-        admission,
-        nickname,
-        voice.as_ref().map(|v| v.mesh.clone()),
-    )
-    .await?;
+    let mut room = room;
+    room.join(me, nickname).context("takma ad geçersiz")?;
+    let mut session = Coordinator::resume(room_endpoint, room, admission, me).await?;
     if let Some(name) = room_name {
         session.invite_code = name.to_string();
     }

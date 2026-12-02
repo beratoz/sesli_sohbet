@@ -24,7 +24,7 @@ use iroh::{Endpoint, EndpointAddr};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::{Mutex, broadcast, mpsc};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use super::endpoint::to_peer_id;
 use super::voice::VoiceMesh;
@@ -34,7 +34,7 @@ use crate::invite;
 use crate::proto::forward;
 use crate::proto::{self, MAX_MESSAGE_BYTES, PeerId, ToCoordinator, ToPeer, VoiceHeader};
 use crate::room::Room;
-use crate::room::succession;
+use crate::room::succession::{self, HandoverPolicy, HostScore};
 
 /// Depth of the broadcast channel. A slow client that falls this far behind is
 /// resynchronised with a full roster to keep it consistent.
@@ -84,6 +84,10 @@ pub(crate) struct Shared {
     coordinator: PeerId,
     /// Odanın kimlik anahtarı; halef bununla aynı kimliği üstlenir.
     room_key: [u8; 32],
+    /// Üyelerin son bildirdiği koordinatörlük puanları.
+    scores: std::sync::Mutex<HashMap<PeerId, (HostScore, Instant)>>,
+    /// Bu koordinatör dönemi ne zaman başladı (histerezisin ısınma süresi için).
+    started: Instant,
     /// Her bağlı istemcinin kontrol bağlantısı: koordinatör üzerinden iletim için.
     links: std::sync::Mutex<HashMap<PeerId, Connection>>,
     /// The broadcast that reaches every connected peer **and** the host's own
@@ -134,6 +138,9 @@ impl Shared {
             }
 
             ToCoordinator::Leave => {
+                if let Ok(mut scores) = self.scores.lock() {
+                    scores.remove(&from);
+                }
                 if let Some(peer) = room.leave(&from) {
                     let _ = self.broadcast.send(ToPeer::Notice {
                         text: format!("{} left the room", peer.name),
@@ -143,10 +150,50 @@ impl Shared {
                     });
                 }
             }
+
+            ToCoordinator::Score {
+                hard_nat,
+                direct_peers,
+                peers,
+                avg_rtt_ms,
+            } => {
+                anyhow::ensure!(room.get(&from).is_some(), "you are not in the room");
+                let score = HostScore {
+                    hard_nat,
+                    direct_peers,
+                    peers,
+                    avg_rtt_ms,
+                };
+                if let Ok(mut scores) = self.scores.lock() {
+                    scores.insert(from, (score, Instant::now()));
+                }
+            }
         }
         Ok(())
     }
+
+    /// En iyi host denetimi (MIMARI.md §7.4): belirgin şekilde daha iyi bir aday
+    /// uzunca bir süre öndeyse onu döndürür.
+    fn better_host(&self, policy: &mut HandoverPolicy, room: &Room) -> Option<PeerId> {
+        let scores = self.scores.lock().ok()?;
+        let fresh = |at: &Instant| at.elapsed() < SCORE_FRESHNESS;
+        let current = scores
+            .get(&self.coordinator)
+            .filter(|(_, at)| fresh(at))
+            .map(|(score, _)| score.value())?;
+        let candidates: Vec<(PeerId, HostScore)> = scores
+            .iter()
+            .filter(|(id, (_, at))| **id != self.coordinator && fresh(at) && room.get(id).is_some())
+            .map(|(id, (score, _))| (*id, *score))
+            .collect();
+        policy.observe(self.started.elapsed(), current, &candidates)
+    }
 }
+
+/// Bu kadar eski puanlar değerlendirmeye girmez.
+const SCORE_FRESHNESS: Duration = Duration::from_secs(30);
+/// En iyi host denetiminin aralığı.
+const HOST_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 
 pub struct Coordinator;
 
@@ -199,6 +246,8 @@ impl Coordinator {
             admission,
             coordinator: me,
             room_key,
+            scores: std::sync::Mutex::new(HashMap::new()),
+            started: Instant::now(),
         });
 
         let (event_tx, event_rx) = mpsc::channel(EVENT_DEPTH);
@@ -237,6 +286,34 @@ impl Coordinator {
             }
         });
 
+        // En iyi host: belirgin şekilde daha iyi bir aday uzunca öndeyse odayı ona devret.
+        let checking = Arc::downgrade(&shared);
+        let room_endpoint = endpoint.clone();
+        tokio::spawn(async move {
+            let mut policy = HandoverPolicy::default();
+            let mut ticker = tokio::time::interval(HOST_CHECK_INTERVAL);
+            loop {
+                ticker.tick().await;
+                let Some(shared) = checking.upgrade() else {
+                    return;
+                };
+                let choice = {
+                    let room = shared.room.lock().await;
+                    shared
+                        .better_host(&mut policy, &room)
+                        .map(|candidate| (candidate, room.epoch() + 1))
+                };
+                if let Some((successor, epoch)) = choice {
+                    info!(
+                        "koordinatörlük daha iyi bir adaya devrediliyor: {}",
+                        successor.short()
+                    );
+                    hand_over(&shared, &room_endpoint, successor, epoch).await;
+                    return;
+                }
+            }
+        });
+
         tokio::spawn(accept_loop(endpoint.clone(), Some(shared.clone()), voice));
         tokio::spawn(host_commands(shared, command_rx, event_tx, endpoint, me));
 
@@ -250,6 +327,16 @@ impl Coordinator {
     }
 }
 
+/// Odayı `successor`'a devreder: herkese duyurur ve oda uç noktasını kapatır. Adres
+/// kaydı geri alınmaz; halef aynı kimlikle yenisini yayımlar (boş kayıt onunkini
+/// ezebilirdi). Koordinatörün kendi gözetmeni duyuruyu görünce yeni koordinatöre
+/// katılan olarak bağlanır.
+async fn hand_over(shared: &Shared, endpoint: &Endpoint, successor: PeerId, epoch: u64) {
+    let _ = shared.broadcast.send(ToPeer::Handover { successor, epoch });
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    endpoint.close().await;
+}
+
 /// Handles the host's own commands through the same path as network ones.
 async fn host_commands(
     shared: Arc<Shared>,
@@ -259,6 +346,24 @@ async fn host_commands(
     me: PeerId,
 ) {
     while let Some(command) = commands.recv().await {
+        if let Command::HandOver(successor) = command {
+            let epoch = {
+                let room = shared.room.lock().await;
+                (room.get(&successor).is_some() && successor != me).then(|| room.epoch() + 1)
+            };
+            match epoch {
+                Some(epoch) => {
+                    hand_over(&shared, &endpoint, successor, epoch).await;
+                    return;
+                }
+                None => {
+                    let _ = events
+                        .send(Event::Notice("bu kişiye devredilemez".into()))
+                        .await;
+                    continue;
+                }
+            }
+        }
         if matches!(command, Command::Quit) {
             // Oda kapanmaz: katılım sırasında bir sonraki kişi devralır.
             let handover = {
@@ -279,14 +384,22 @@ async fn host_commands(
             // A short breath so the broadcast reaches the clients.
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             // Before saying so: once the room has closed the interface exits, and the
-            // process with it.
-            super::endpoint::close_and_retract(&endpoint).await;
+            // process with it. Bir halef varsa adres kaydı geri alınmaz: halef aynı
+            // kimlikle yenisini yayımlayacak, boş kayıt onunkini ezebilirdi.
+            if handover.is_some() {
+                endpoint.close().await;
+            } else {
+                super::endpoint::close_and_retract(&endpoint).await;
+            }
             let _ = events
                 .send(Event::Disconnected("the room was closed".into()))
                 .await;
             break;
         }
-        if let Err(err) = shared.apply(me, into_wire(command)).await {
+        let Some(wire) = into_wire(command) else {
+            continue;
+        };
+        if let Err(err) = shared.apply(me, wire).await {
             // The host's own error is not broadcast; it lands on their screen only.
             let _ = events
                 .send(Event::Notice(format!("that did not work: {err}")))
@@ -744,7 +857,9 @@ async fn client_writer(
 ) {
     while let Some(command) = commands.recv().await {
         let quitting = matches!(command, Command::Quit);
-        let wire = into_wire(command);
+        let Some(wire) = into_wire(command) else {
+            continue;
+        };
         if write_msg(&mut send, &wire).await.is_err() {
             let _ = events
                 .send(Event::Disconnected("cannot reach the coordinator".into()))
@@ -768,14 +883,22 @@ async fn client_writer(
 
 // ── Conversions ────────────────────────────────────────────────────────────────
 
-fn into_wire(command: Command) -> ToCoordinator {
+/// Komutun ağdaki karşılığı; yalnızca yerelde anlamı olanlar (devir) için `None`.
+fn into_wire(command: Command) -> Option<ToCoordinator> {
     match command {
-        Command::SwitchChannel(channel) => ToCoordinator::SwitchChannel { channel },
-        Command::Chat { channel, text } => ToCoordinator::Chat { channel, text },
-        Command::SetMuted(muted) => ToCoordinator::SetMuted { muted },
-        Command::SetDeafened(deafened) => ToCoordinator::SetDeafened { deafened },
-        Command::SetAfk(afk) => ToCoordinator::SetAfk { afk },
-        Command::Quit => ToCoordinator::Leave,
+        Command::SwitchChannel(channel) => Some(ToCoordinator::SwitchChannel { channel }),
+        Command::Chat { channel, text } => Some(ToCoordinator::Chat { channel, text }),
+        Command::SetMuted(muted) => Some(ToCoordinator::SetMuted { muted }),
+        Command::SetDeafened(deafened) => Some(ToCoordinator::SetDeafened { deafened }),
+        Command::SetAfk(afk) => Some(ToCoordinator::SetAfk { afk }),
+        Command::Quit => Some(ToCoordinator::Leave),
+        Command::HandOver(_) => None,
+        Command::Score(score) => Some(ToCoordinator::Score {
+            hard_nat: score.hard_nat,
+            direct_peers: score.direct_peers,
+            peers: score.peers,
+            avg_rtt_ms: score.avg_rtt_ms,
+        }),
     }
 }
 

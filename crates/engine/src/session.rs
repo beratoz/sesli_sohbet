@@ -200,6 +200,8 @@ async fn run(
                             break;
                         }
                     }
+                    // Odadan çıkıldı: kendi uç noktamızı da kapat (ses mesh'i dahil).
+                    options.personal.close().await;
                     return;
                 }
                 Some(command) => {
@@ -208,7 +210,9 @@ async fn run(
                 }
             },
             event = inner.events.recv() => match event {
-                Some(Event::Handover { successor, epoch }) if !mirror.coordinating() => {
+                // Koordinatörsek ve devrediyorsak (en iyi host), biz de yeni koordinatöre
+                // katılan olarak bağlanırız. (Odadan çıkarken gelen devir yukarıda işlenir.)
+                Some(Event::Handover { successor, epoch }) if Some(successor) != mirror.me => {
                     Some(Lost::Handover { successor, epoch })
                 }
                 Some(Event::Disconnected(reason)) if !mirror.coordinating() => {
@@ -261,12 +265,10 @@ async fn run(
     }
 }
 
-/// Arayüzün görmesi gerekmeyen iç olaylar.
+/// Arayüzün görmesi gerekmeyen iç olaylar. `Session` iletilir: arayüz kimin odayı
+/// yürüttüğünü gösterebilsin (devirden sonra yenisi gelir).
 fn is_internal(event: &Event) -> bool {
-    matches!(
-        event,
-        Event::Session { .. } | Event::Heartbeat { .. } | Event::Handover { .. }
-    )
+    matches!(event, Event::Heartbeat { .. } | Event::Handover { .. })
 }
 
 /// Koordinatör gitti: ya devral ya da yenisine bağlan.

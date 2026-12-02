@@ -80,6 +80,11 @@ fn set_volume(bridge: State<Bridge>, id: String, volume: f32) {
 }
 
 #[tauri::command]
+fn hand_over(bridge: State<Bridge>, id: String) {
+    bridge.send(Msg::HandOver(id));
+}
+
+#[tauri::command]
 fn toggle_silence(bridge: State<Bridge>, id: String) {
     bridge.send(Msg::ToggleSilence(id));
 }
@@ -145,6 +150,7 @@ fn main() {
             toggle_deafen,
             set_volume,
             toggle_silence,
+            hand_over,
             leave,
             get_settings,
             apply_settings,

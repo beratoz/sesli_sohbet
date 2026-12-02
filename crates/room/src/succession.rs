@@ -95,7 +95,7 @@ impl FailureDetector {
 
 /// Bir üyenin koordinatörlüğe uygunluğu (MIMARI.md §7.4). Üye kendi ölçer ve
 /// koordinatöre bildirir.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HostScore {
     /// CGNAT ya da simetrik NAT arkasında (doğrudan bağlantı kurmak zor).
     pub hard_nat: bool,
