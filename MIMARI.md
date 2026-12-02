@@ -1,4 +1,4 @@
-# Proje Mimarisi ve Yol Haritası
+# droc — Proje Mimarisi ve Yol Haritası
 
 > **Durum:** Taslak v1 · 2026-12-01
 > **Çalışma adı:** henüz belirlenmedi. Bu belgede `uygulama` yer tutucusu kullanılıyor.
@@ -115,7 +115,7 @@ Bu ilkeler mimarinin omurgası. Bir ilkeyi çiğneyen bir değişiklik ancak bir
 
 ### 4.2 v1 özellik listesi
 
-- [ ] Oda oluşturma ve katılma (kod, link, `uygulama://join/KOD`)
+- [ ] Oda oluşturma ve katılma (kod, link, `droc://join/KOD`)
 - [ ] 2–6 kişi mesh ses (Faz 2'de 10 kişiye kadar)
 - [ ] Bas-konuş (global kısayol, basılı tutma), ses aktivasyonu, sürekli mod
 - [ ] Gürültü bastırma (RNNoise), otomatik kazanç (AGC2)
@@ -332,7 +332,7 @@ EOS ve Photon forumlarında görülen hatalar:
 ### 8.1 Davet biçimleri (aynı kimlik, üç biçim)
 
 1. **Kod:** 8 karakter Crockford base32, `K7M2-QX9P` (~40 bit; belirsiz karakterler yok).
-2. **Link:** `https://<alan-adı>/r/K7M2QX9P`. Uygulamayı `uygulama://join/K7M2QX9P` şemasıyla açar; WhatsApp ve Telegram'a temiz yapıştırılır.
+2. **Link:** `https://<alan-adı>/r/K7M2QX9P`. Uygulamayı `droc://join/K7M2QX9P` şemasıyla açar; WhatsApp ve Telegram'a temiz yapıştırılır.
 3. **QR:** Aynı linkin QR kodu.
 
 > Kod aynı zamanda erişim kontrolüdür. Güvenlik öncelik olmadığı için bu kabul edilebilir.
@@ -518,7 +518,7 @@ Güvenilir stream üzerinden taşınır, postcard/serde ile serileştirilir. Mum
 ### 11.1 Süreç modeli
 
 ```
-uygulama.exe (motor)  ── her zaman açık, tepside, penceresiz
+droc.exe (motor)  ── her zaman açık, tepside, penceresiz
    ├─ ses iş parçacıkları (capture, playback; MMCSS)
    ├─ DSP + codec iş parçacığı
    ├─ ağ (tokio runtime, iroh)
@@ -698,7 +698,7 @@ Her karar şu biçimde tutulur: **Bağlam → Karar → Sonuçlar → Durum.** A
 | ADR-013 | **DSCP/QoS işaretlemesi yapılmaz** | Windows yok sayıyor; yönetici izni gerekiyor; ISS'ler siliyor | Kabul |
 | ADR-014 | Relay ve keşif adresleri **kullanıcı tarafından değiştirilebilir** | Engellenme riski (`pages.dev` örneği) | Kabul |
 | ADR-015 | AEC3 **varsayılan kapalı** | Oyuncular kulaklık kullanıyor; gereksiz CPU ve risk | Kabul |
-| ADR-016 | **Protokol `sesli/control/2`**: oda kimliği anahtarı odaya kabul edilenlerle paylaşılır, halef aynı kimliği üstlenir | Davet kodu ve oda adı host'tan bağımsız kalsın (ADR-007), göç sunucusuz olsun; güvenlik önceliği düşük, odaya kabul edilen güvenilir sayılır | Kabul |
+| ADR-016 | **Protokol `droc/control/2`**: oda kimliği anahtarı odaya kabul edilenlerle paylaşılır, halef aynı kimliği üstlenir | Davet kodu ve oda adı host'tan bağımsız kalsın (ADR-007), göç sunucusuz olsun; güvenlik önceliği düşük, odaya kabul edilen güvenilir sayılır | Kabul |
 | ADR-017 | **NetEq yerine kendi jitter tamponumuz** (Faz 2 A/B) | Simülasyonda gecikmede eşit ya da daha iyi, gizleme oranında eşdeğer; protokolde RTP zaman damgası gerekmiyor | Kabul (gerçek hat izleriyle yeniden değerlendirilebilir) |
 
 ---
@@ -745,7 +745,7 @@ Süreler 1–2 deneyimli Rust geliştiricisi için **kaba tahminler**; 2–3 kat
 - [ ] tincan'ı ve `nat-probe`'u farklı Türk ISS'lerinde çalıştırıp §16.1'deki ölçümleri yapmak.
 - [ ] cpal loopback gecikmesi; Mumble, tincan ve Discord RAM ölçümü.
 - [ ] nevar'ın yazarıyla iletişim (lisans ve olası iş birliği).
-- [ ] Proje adı ve alan adı seçimi.
+- [x] Proje adı: **droc** (kullanıcı kararı, 2026-12-02). Alan adı henüz seçilmedi.
 - **Başarı ölçütü:** TR hole punching ve RTT tablosu, G/Ç gecikmesi ve RAM rakamları `docs/measurements/` içinde.
 
 ### Faz 1: tincan tohumlu MVP (6–10 hafta)
@@ -759,14 +759,14 @@ Süreler 1–2 deneyimli Rust geliştiricisi için **kaba tahminler**; 2–3 kat
 - [x] sonora 0.3 ile HPF + AGC2 (açık) ve AEC3 seçeneği (kapalı; `--echo-cancel`). Sıra: HPF → AEC3 → RNNoise → AGC2. AGC2 kazancı yalnızca kendi VAD'i konuşmayı tanıdığında artırır (gerçek konuşma kaydıyla test edildi). Maliyet: tek çekirdeğin %0,43'ü, AEC3 açıkken %0,89'u (release, bu geliştirici PC'si) (2026-12-01).
 - [x] Global bas-konuş (basılı tut): `crates/hotkey`, `--ptt-key Mouse4` gibi; tuş 10 ms'de bir `GetAsyncKeyState` ile okunur (kanca yok, tuş oyundan çalınmaz), bırakma gecikmesi 150 ms (`--ptt-release-ms`). Şimdilik yalnızca Windows. VAD, kişi bazında ses düzeyi/susturma ve konuşma göstergesi tincan'dan geliyor (2026-12-01).
 - [x] Bas-konuş tuşu, ses profili, AGC, yankı iptali ve takma ad yapılandırma dosyasına kaydediliyor (pencere uygulaması, Ayarlar sekmesi). CLI şimdilik yalnızca bayrakları okuyor (2026-12-01).
-- [x] Tepside motor + pencere (`crates/app`, `uygulama.exe`), Türkçe. 2026-12-02'de Slint'ten Tauri 2'ye taşındı (arayüz `crates/app/ui/`: düz HTML/CSS/JS, kullanıcı metinleri yalnızca `textContent` ile, sıkı CSP). Oda aç/katıl, kanallar, kişi başına ses düzeyi/susturma, konuşma göstergesi, sohbet, mikrofon/kulaklık, bağlantı durumu, ayarlar (bas-konuş tuşu, profil, AGC, yankı iptali, gürültü bastırma; yapılandırma dosyasına kaydedilir). Pencere kapatılınca tepside kalır. Ölçüm (Tauri): boşta pencere açıkken toplam ~75 MB özel çalışma kümesi, WebView2 dahil 7 süreç (release, 2026-12-02). Uçtan uca test: iki denetleyici gerçek ağda buluşuyor (`cargo test -p app -- --ignored`).
+- [x] Tepside motor + pencere (`crates/app`, `droc.exe`), Türkçe. 2026-12-02'de Slint'ten Tauri 2'ye taşındı (arayüz `crates/app/ui/`: düz HTML/CSS/JS, kullanıcı metinleri yalnızca `textContent` ile, sıkı CSP). Oda aç/katıl, kanallar, kişi başına ses düzeyi/susturma, konuşma göstergesi, sohbet, mikrofon/kulaklık, bağlantı durumu, ayarlar (bas-konuş tuşu, profil, AGC, yankı iptali, gürültü bastırma; yapılandırma dosyasına kaydedilir). Pencere kapatılınca tepside kalır. Ölçüm (Tauri): boşta pencere açıkken toplam ~75 MB özel çalışma kümesi, WebView2 dahil 7 süreç (release, 2026-12-02). Uçtan uca test: iki denetleyici gerçek ağda buluşuyor (`cargo test -p app -- --ignored`).
 - [ ] İngilizce arayüz (ui/ altında basit bir çeviri tablosu).
 - [ ] Gerçek kullanıcıyla pencere testi (bu geliştirici PC'sinde mikrofon yok; ses yolu pencere içinden denenmedi).
 - [x] Değiştirilebilir relay listesi: `net::endpoint::RelayList` (kendi relay'lerimiz + isteğe bağlı n0 yedeği; iroh en yakınını ev relay'i seçer, keşif n0 pkarr ile sürer). Pencere uygulamasında Ayarlar → Relay sunucuları. Testler: farklı relay'lerdeki iki eş buluşuyor (yerel); gerçek iroh-relay 1.0.3 ikilisiyle, yalnızca kendi relay'iyle açılan odaya varsayılan ayarlı biri davet koduyla katılıyor (relay metrikleri: 3 istemci, 26 paket aktarıldı) (2026-12-02).
 - [x] Kendi `iroh-relay`'imizin dağıtım dosyaları: `relay/` (yapılandırma, systemd servisi, Dockerfile, Türkçe kurulum rehberi). Yapılandırma gerçek ikiliyle okunarak doğrulandı (2026-12-02).
 - [ ] Relay sunucusunun gerçekten kurulması: VPS (tercihen İstanbul) ve alan adı gerekiyor. Proje sahibinin kararı ve maliyeti.
 - [ ] CLI'ya relay listesi (`--relays`); CLI şimdilik yalnızca tek relay'lik odaları (`--relay`) biliyor.
-- [ ] Host'tan bağımsız oda kodu, link ve `uygulama://` şeması; Cloudflare Worker keşfi.
+- [ ] Host'tan bağımsız oda kodu, link ve `droc://` şeması; Cloudflare Worker keşfi.
 - [x] Koordinatör üzerinden iletim: doğrudan yolu olmayan (relay'den geçen ya da hiç bağlantısı olmayan) eşe ses, kontrol bağlantısı üzerinden koordinatöre de gönderilir; koordinatör karıştırmadan, yalnızca aynı kanaldaki üyelere aktarır (gönderen başına 1000 paket/sn sınırı). İki kopyadan önce gelen çalınır, jitter buffer çalınmış paketin geç kopyasını titreme saymaz. Zarf: `proto::forward` (9 bayt). Testler: doğrudan bağlanamayan iki eş koordinatör üzerinden konuşuyor; başka kanala ses sızmıyor (2026-12-02). Bedeli: yolu relay'li eşlere gönderende ve koordinatörde eş başına ~60 kbit/sn ek trafik.
 - [ ] Koordinatör üzerinden iletimin gerçek hatlarda ölçülmesi (relay'li çiftlerde gecikme kazancı; Faz 0 ölçüm protokolüne eklenecek).
 - [ ] Taşınabilir imzasız exe.
@@ -774,7 +774,7 @@ Süreler 1–2 deneyimli Rust geliştiricisi için **kaba tahminler**; 2–3 kat
 
 ### Faz 2: Dayanıklılık (6–10 hafta)
 
-- [x] **Host göçü** (§7.3), 2026-12-02: `room::succession` (halef = katılım sırasında sonraki, bölünme kuralı epoch > sıra > kimlik, heartbeat 1/3/5 sn) + `engine::session` gözetmeni. Halef odanın kimlik anahtarını üstlenir: davet kodu ve oda adı değişmez, yeni gelenler odayı bulur; kanallar, susturma ve sohbet geçmişi korunur. Devir mesajı yoksa halef önce eski koordinatörü dolaylı yoklar (SWIM'in "şüphe" adımının sade hâli: tek bir üyenin bağlantı sorunu odayı bölmesin). Protokol `sesli/control/2`. **Sınır:** ağ bölünmesinde (halef eski koordinatörü hiçbir yoldan duyamazken o yaşıyorsa) iki koordinatör oluşabilir; yeniden bağlananlar yüksek epoch'u seçer, eski koordinatördekiler onunla sürer.
+- [x] **Host göçü** (§7.3), 2026-12-02: `room::succession` (halef = katılım sırasında sonraki, bölünme kuralı epoch > sıra > kimlik, heartbeat 1/3/5 sn) + `engine::session` gözetmeni. Halef odanın kimlik anahtarını üstlenir: davet kodu ve oda adı değişmez, yeni gelenler odayı bulur; kanallar, susturma ve sohbet geçmişi korunur. Devir mesajı yoksa halef önce eski koordinatörü dolaylı yoklar (SWIM'in "şüphe" adımının sade hâli: tek bir üyenin bağlantı sorunu odayı bölmesin). Protokol `droc/control/2`. **Sınır:** ağ bölünmesinde (halef eski koordinatörü hiçbir yoldan duyamazken o yaşıyorsa) iki koordinatör oluşabilir; yeniden bağlananlar yüksek epoch'u seçer, eski koordinatördekiler onunla sürer.
 - [x] "En iyi host" puanı + histerezis: üyeler 10 sn'de bir puan bildirir (zor NAT, doğrudan bağlantı oranı, gecikme); aday %25 daha iyi ve 30 sn öndeyse (20 sn ısınma) devredilir. Elle "Devret" de var. Odayı açan da artık iki uç nokta kullanır (oda kimliği + kişisel kimlik).
 - [x] 10 kişilik oda; 7+ kişilik kanalda koordinatör dağıtıcıdır (konuşan tek kopya yollar, koordinatör karıştırmadan herkese iletir; `proto::forward::EVERYONE`).
 - [x] CGNAT tespiti + Türkçe ipucu (`net::nat`): UDP engeli, CGNAT (modem WAN ≠ genel adres ya da 100.64/10), simetrik NAT, UPnP kapalı. UPnP/PCP/NAT-PMP ile port açmayı iroh zaten deniyor. **Sınır:** bazı modemler geçici eşlemeye cevap vermez; CGNAT "bilinmiyor" kalır (geliştirici PC'sinde de böyle).
@@ -847,7 +847,7 @@ Süreler 1–2 deneyimli Rust geliştiricisi için **kaba tahminler**; 2–3 kat
 | Q7 | Heartbeat ve zaman aşımı değerleri (1/3/5 sn) gerçek ağlarda uygun mu? | Faz 2 ayarı |
 | Q8 | nevar ile iş birliği mümkün mü? | Yazarla iletişim |
 | Q9 | "RAE" nedir? (Hiçbir kaynakta bulunamadı.) | Kaynağın kullanıcıdan alınması |
-| Q10 | Proje adı ve alan adı ne olacak? | Faz 0 kararı |
+| Q10 | Proje adı ve alan adı ne olacak? | **Ad: droc** (2026-12-02). Alan adı açık. |
 | Q11 | Slint mi, iced mi, Tauri mi? | **Tauri seçildi** (kullanıcı kararı, 2026-12-02): kullanım ve genişletme kolaylığı, tamamen açık kaynak lisans. Boşta ~75 MB (WebView2 dahil). |
 
 ---

@@ -8,14 +8,14 @@
 pub const BANNER: &str = "
    ( o )                            ( o )
   ┌─────┐                          ┌─────┐
-  │     │╌╌╌╌╌╌╌╌ t i n c a n ╌╌╌╌╌│     │
+  │     │╌╌╌╌╌╌╌╌   d r o c   ╌╌╌╌╌│     │
   └─────┘                          └─────┘
 ";
 
 const BANNER_ASCII: &str = "
    ( o )                            ( o )
   +-----+                          +-----+
-  |     |--------- t i n c a n ----|     |
+  |     |---------   d r o c   ----|     |
   +-----+                          +-----+
 ";
 
@@ -35,8 +35,8 @@ pub fn print_banner() {
     for row in art.lines() {
         // The string is brass, the cans are bare metal, and the name is the one
         // patina-green thing — the same green the interface uses for what is live.
-        let painted = match row.split_once("t i n c a n") {
-            Some((head, tail)) => format!("{BRASS}{head}{PATINA}t i n c a n{BRASS}{tail}{OFF}"),
+        let painted = match row.split_once("  d r o c  ") {
+            Some((head, tail)) => format!("{BRASS}{head}{PATINA}  d r o c  {BRASS}{tail}{OFF}"),
             None => format!("{TIN}{row}{OFF}"),
         };
         println!("{painted}");
@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn both_banners_carry_the_name() {
-        assert!(BANNER.contains("t i n c a n"));
-        assert!(BANNER_ASCII.contains("t i n c a n"));
+        assert!(BANNER.contains("  d r o c  "));
+        assert!(BANNER_ASCII.contains("  d r o c  "));
     }
 }

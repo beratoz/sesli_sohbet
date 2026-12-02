@@ -953,7 +953,7 @@ mod tests {
     /// greeting; the peer must show why rather than call the greeting unexpected.
     #[test]
     fn a_refusal_in_place_of_the_challenge_is_shown() {
-        let notice = "this room needs tincan 0.5.0 or newer. update with: brew upgrade tincan";
+        let notice = "this room needs droc 0.5.0 or newer. update with: brew upgrade droc";
         let err = challenge_nonce(ToPeer::Rejected {
             reason: notice.into(),
         })

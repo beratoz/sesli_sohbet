@@ -66,7 +66,7 @@ Araç 20 kez kısa bir "chirp" çalar ve mikrofondan geri geldiği anı bulur. S
 ## Güvenlik ve gizlilik
 
 - IP adresi kaydedilmez. CGNAT tespiti için verilen WAN IP yalnızca bellekte karşılaştırılır.
-- `listen` yalnızca bu araca özel ALPN'li (`uygulama/nat-probe/0`) bağlantıları kabul eder ve gelen datagramları geri yansıtır. Başka hiçbir işlem yapmaz; dosya ya da komut çalıştırmaz.
+- `listen` yalnızca bu araca özel ALPN'li (`droc/nat-probe/0`) bağlantıları kabul eder ve gelen datagramları geri yansıtır. Başka hiçbir işlem yapmaz; dosya ya da komut çalıştırmaz.
 - Bilet, bir iroh genel anahtarıdır (EndpointId). Program kapanınca geçersiz olur.
 
 ## jitter-ab

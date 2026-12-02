@@ -9,7 +9,7 @@ if (!window.__TAURI__) {
   // Tarayıcıda doğrudan açılırsa: motor yok, yalnızca açıklama göster.
   document.body.replaceChildren(
     Object.assign(document.createElement("p"), {
-      textContent: "Bu sayfa uygulamanın içinde çalışır: uygulama.exe'yi başlatın.",
+      textContent: "Bu sayfa uygulamanın içinde çalışır: droc.exe'yi başlatın.",
     }),
   );
   throw new Error("Tauri yok");

@@ -220,7 +220,7 @@ fn install_tray(app: &AppHandle, msg_tx: mpsc::UnboundedSender<Msg>) -> tauri::R
     let menu = Menu::with_items(app, &[&show, &mute, &quit])?;
 
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("uygulama: sesli sohbet")
+        .tooltip("droc: sesli sohbet")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {

@@ -847,7 +847,7 @@ async fn handle_key(
                                 }
                             }
                         } else if index == 0 || choice.is_some() {
-                            app.settings_error=Some("audio is unavailable in this session; restart tincan after checking your audio devices".into());
+                            app.settings_error=Some("audio is unavailable in this session; restart droc-cli after checking your audio devices".into());
                         }
                     }
                     SettingsSection::MicTest => {

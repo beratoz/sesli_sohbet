@@ -23,7 +23,7 @@ use crate::session::{self, Access, RoomBinder};
 use std::sync::Arc;
 
 /// Adı verilmeyen odaların adı. tincan ile aynı: iki istemci aynı odada buluşabilsin.
-pub const UNNAMED_ROOM: &str = "tincan";
+pub const UNNAMED_ROOM: &str = "droc";
 /// Yeni bir odanın kanalları.
 pub const DEFAULT_CHANNELS: [&str; 3] = ["genel", "oyun", "müzik"];
 

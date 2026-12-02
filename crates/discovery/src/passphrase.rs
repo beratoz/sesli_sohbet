@@ -1,7 +1,7 @@
 //! Generated passphrases, and a warning for typed ones.
 //!
 //! A room opened by name is only as private as its passphrase: anyone can compute the
-//! key for a guessed name and passphrase and look it up. So `tincan host lobby` makes one
+//! key for a guessed name and passphrase and look it up. So `droc-cli host lobby` makes one
 //! up instead of trusting whoever is at the keyboard to — four words out of 2048, about
 //! 44 bits, which Argon2id puts out of brute-force reach, and short enough to say aloud.
 

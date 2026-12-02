@@ -1,0 +1,87 @@
+# droc sürümü: `v*` etiketi gönderilince Windows'ta testleri çalıştırır, kurulum
+# dosyasını (NSIS, imzasız) üretir ve bir GitHub Release'e ekler.
+#
+# Elle başlatmak için: Actions → release → Run workflow (etiket olmadan taslak üretir).
+#
+# Güvenlik: tek dış eylem GitHub'ın resmî checkout eylemi ve değişmez commit kimliğiyle
+# sabitlenmiştir. Derleme araçları (Rust, tauri-cli) crates.io'dan kaynak olarak kurulur.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Kaynak kodu al
+        # actions/checkout v4.4.0
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Rust araç zinciri
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Testler
+        shell: pwsh
+        # audio-io ses donanımına dokunur; GitHub makinelerinde ses aygıtı yok.
+        run: cargo test --workspace --locked --exclude audio-io
+
+      - name: tauri-cli
+        shell: pwsh
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Kurulum dosyasını üret
+        shell: pwsh
+        working-directory: crates/app
+        run: cargo tauri build --bundles nsis
+
+      - name: Dosyayı bul
+        id: setup
+        shell: pwsh
+        run: |
+          $file = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          if (-not $file) { throw "kurulum dosyası bulunamadı" }
+          $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
+          "path=$($file.FullName)" >> $env:GITHUB_OUTPUT
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          Write-Host "$($file.Name)  sha256=$hash"
+
+      - name: Sürüm notları
+        shell: pwsh
+        run: |
+          @"
+          ## Kurulum
+
+          1. Aşağıdaki **droc_..._x64-setup.exe** dosyasını indirip çalıştırın. Yönetici izni istemez.
+          2. Windows "Windows bilgisayarınızı korudu" uyarısı gösterirse: **Ek bilgi → Yine de çalıştır**.
+             Bu uyarı, kurulum dosyası henüz dijital olarak imzalanmadığı için çıkar.
+          3. Kurulumdan sonra droc tepside (saatin yanında) çalışır.
+
+          SHA-256: ``${{ steps.setup.outputs.sha256 }}``
+
+          Bu sürüm gerçek kullanıcılarla henüz geniş ölçüde denenmedi; sorunları bildirin.
+          "@ | Out-File -Encoding utf8 notes.md
+
+      - name: GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ("${{ github.ref_type }}" -eq "tag") {
+            gh release create $tag "${{ steps.setup.outputs.path }}" --title "droc $tag" --notes-file notes.md
+          } else {
+            $draft = "taslak-${{ github.run_number }}"
+            gh release create $draft "${{ steps.setup.outputs.path }}" --title "droc (taslak $draft)" --notes-file notes.md --draft --target "${{ github.sha }}"
+          }

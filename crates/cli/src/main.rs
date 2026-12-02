@@ -1,4 +1,4 @@
-//! tincan — serverless voice chat that runs in your terminal.
+//! droc-cli — serverless voice chat that runs in your terminal (from tincan v0.4.1).
 
 use std::io::{IsTerminal as _, Write as _};
 use std::path::PathBuf;
@@ -24,14 +24,14 @@ use iroh::Endpoint;
 /// Channels created by default when a room is opened.
 const DEFAULT_CHANNELS: &str = "general,gaming,music";
 /// What a room opened without a name is called on screen, and the name a room on a relay
-/// gets when none is given, so that `tincan join <relay>` finds it.
-const UNNAMED_ROOM: &str = "tincan";
+/// gets when none is given, so that `droc-cli join <relay>` finds it.
+const UNNAMED_ROOM: &str = "droc";
 /// The first version that can join a room on a relay.
 const RELAY_MIN_VERSION: &str = "0.4.0";
 
 #[derive(Parser)]
 #[command(
-    name = "tincan",
+    name = "droc-cli",
     version,
     about = "Serverless voice chat in your terminal",
     before_help = cli::logo::BANNER
@@ -59,7 +59,7 @@ enum Sub {
         #[arg(long, default_value = DEFAULT_CHANNELS)]
         channels: String,
         /// Open the room on a relay you run, and nothing of n0's: friends join with
-        /// `tincan join <relay>`, or `tincan join <room>@<relay>` for a named room.
+        /// `droc-cli join <relay>`, or `droc-cli join <room>@<relay>` for a named room.
         #[arg(long, value_name = "HOST")]
         relay: Option<String>,
         #[command(flatten)]
@@ -83,7 +83,7 @@ enum Sub {
         #[command(flatten)]
         audio: AudioArgs,
     },
-    /// List the audio devices tincan can see.
+    /// List the audio devices droc-cli can see.
     Devices {
         /// Include what the device picker leaves out: ALSA plugins and each card's raw PCMs.
         #[arg(long)]
@@ -146,7 +146,12 @@ async fn main() -> Result<()> {
     // leave a log file behind.
     let command = Cli::parse().command;
     if let Sub::Completions { shell } = command {
-        clap_complete::generate(shell, &mut Cli::command(), "tincan", &mut std::io::stdout());
+        clap_complete::generate(
+            shell,
+            &mut Cli::command(),
+            "droc-cli",
+            &mut std::io::stdout(),
+        );
         return Ok(());
     }
     let log = start_logging();
@@ -200,7 +205,7 @@ fn log_path() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
-    let dir = base.join("tincan");
+    let dir = base.join("droc");
     std::fs::create_dir_all(&dir).ok()?;
     // One file per run. Two tincans on one machine is an ordinary thing to do while
     // testing, and they must not write over each other.
@@ -255,7 +260,12 @@ async fn run(command: Sub) -> Result<()> {
             Ok(())
         }
         Sub::Completions { shell } => {
-            clap_complete::generate(shell, &mut Cli::command(), "tincan", &mut std::io::stdout());
+            clap_complete::generate(
+                shell,
+                &mut Cli::command(),
+                "droc-cli",
+                &mut std::io::stdout(),
+            );
             Ok(())
         }
     }
@@ -301,7 +311,7 @@ async fn host(
                 println!(
                     "{}",
                     cli::logo::heading(
-                        "  that passphrase is easy to guess, and here it is the room's address as well as its lock.\n  leave out -p and tincan makes one up.",
+                        "  that passphrase is easy to guess, and here it is the room's address as well as its lock.\n  leave out -p and droc-cli makes one up.",
                     )
                 );
             }
@@ -362,13 +372,15 @@ async fn host(
             println!(
                 "{}",
                 cli::logo::heading(&format!(
-                    "  they run:  tincan join {}",
+                    "  they run:  droc-cli join {}",
                     invite::shell_word(&session.invite_code)
                 ))
             );
             println!(
                 "{}",
-                cli::logo::heading(&format!("  they need tincan {RELAY_MIN_VERSION} or newer."))
+                cli::logo::heading(&format!(
+                    "  they need droc-cli {RELAY_MIN_VERSION} or newer."
+                ))
             );
             on_the_clipboard(copied);
         }
@@ -382,7 +394,7 @@ async fn host(
             println!(
                 "{}",
                 cli::logo::heading(&format!(
-                    "  they run:  tincan join {}",
+                    "  they run:  droc-cli join {}",
                     invite::shell_word(room.trim())
                 ))
             );
@@ -403,7 +415,10 @@ async fn host(
             }
             println!(
                 "{}",
-                cli::logo::heading(&format!("  they run:  tincan join {}", session.invite_code))
+                cli::logo::heading(&format!(
+                    "  they run:  droc-cli join {}",
+                    session.invite_code
+                ))
             );
         }
     }
@@ -640,14 +655,14 @@ mod tests {
 
     #[test]
     fn host_takes_the_room_name_as_its_argument() {
-        let cli = Cli::try_parse_from(["tincan", "host", "lobby", "-p", "a-b-c-d"]).unwrap();
+        let cli = Cli::try_parse_from(["droc-cli", "host", "lobby", "-p", "a-b-c-d"]).unwrap();
         let Sub::Host { room, password, .. } = cli.command else {
             panic!("expected host");
         };
         assert_eq!(room.as_deref(), Some("lobby"));
         assert_eq!(password.as_deref(), Some("a-b-c-d"));
 
-        let cli = Cli::try_parse_from(["tincan", "host"]).unwrap();
+        let cli = Cli::try_parse_from(["droc-cli", "host"]).unwrap();
         assert!(
             matches!(cli.command, Sub::Host { room: None, .. }),
             "the unnamed room stays"
@@ -657,14 +672,15 @@ mod tests {
     #[test]
     fn join_takes_a_room_name_or_a_code() {
         for target in ["lobby", "n73w-kuqc-uog2"] {
-            let cli = Cli::try_parse_from(["tincan", "join", target]).unwrap();
+            let cli = Cli::try_parse_from(["droc-cli", "join", target]).unwrap();
             assert!(matches!(cli.command, Sub::Join { ref room, .. } if room == target));
         }
     }
 
     #[test]
     fn host_takes_a_relay() {
-        let cli = Cli::try_parse_from(["tincan", "host", "--relay", "relay.example.com"]).unwrap();
+        let cli =
+            Cli::try_parse_from(["droc-cli", "host", "--relay", "relay.example.com"]).unwrap();
         let Sub::Host { room, relay, .. } = cli.command else {
             panic!("expected host");
         };
@@ -675,7 +691,7 @@ mod tests {
     #[test]
     fn join_takes_a_relay_target() {
         for target in ["relay.example.com", "lobby@relay.example.com"] {
-            let cli = Cli::try_parse_from(["tincan", "join", target]).unwrap();
+            let cli = Cli::try_parse_from(["droc-cli", "join", target]).unwrap();
             assert!(matches!(cli.command, Sub::Join { ref room, .. } if room == target));
         }
     }
@@ -699,7 +715,7 @@ mod tests {
 
         for shell in [Shell::Bash, Shell::Zsh, Shell::Fish, Shell::PowerShell] {
             let mut buf = Vec::new();
-            clap_complete::generate(shell, &mut Cli::command(), "tincan", &mut buf);
+            clap_complete::generate(shell, &mut Cli::command(), "droc-cli", &mut buf);
             let script = String::from_utf8(buf).expect("completion script should be valid utf-8");
             assert!(
                 !script.is_empty(),

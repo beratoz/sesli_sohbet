@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 /// Version 1: the password proof became a MAC under an Argon2id-stretched key. A /0 peer
 /// would fail the handshake with a misleading "wrong password", so the two do not meet.
 ///
-/// Version 2 (sesli): host göçü — `Welcome` epoch ve oda anahtarını taşır; `Heartbeat`
+/// Version 2 (droc): host göçü — `Welcome` epoch ve oda anahtarını taşır; `Heartbeat`
 /// ve `Handover` eklendi; oda listesi katılım sırasıyla gelir (MIMARI.md §7).
-pub const ALPN: &[u8] = b"sesli/control/2";
+pub const ALPN: &[u8] = b"droc/control/2";
 
 /// Control-plane versions this one has replaced. A peer arriving on one is not let in,
 /// but it is told why: the room answers with `ToPeer::Rejected` and an update notice
@@ -38,7 +38,7 @@ pub fn retired_notice(alpn: &[u8], retired: &[&[u8]]) -> Option<String> {
 
 /// The ALPN used in the voice mesh. Separate from the control plane: voice links are
 /// established directly between peers and never pass through the coordinator.
-pub const VOICE_ALPN: &[u8] = b"tincan/voice/0";
+pub const VOICE_ALPN: &[u8] = b"droc/voice/0";
 
 /// Voice packet header — the first bytes of the datagram.
 ///
@@ -416,7 +416,7 @@ mod tests {
         let retired: &[&[u8]] = &[b"tincan/control/0"];
         let text = retired_notice(b"tincan/control/0", retired).expect("retired");
         assert!(
-            text.contains("newer tincan") || text.contains("or newer"),
+            text.contains("newer droc") || text.contains("or newer"),
             "{text}"
         );
         assert_eq!(retired_notice(ALPN, retired), None);

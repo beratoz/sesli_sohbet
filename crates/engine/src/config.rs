@@ -1,7 +1,7 @@
 //! Persistent user configuration.
 //!
 //! Stores user preferences such as preferred audio input/output devices
-//! across sessions in `~/.config/tincan/config.toml`.
+//! across sessions in `~/.config/droc/config.toml`.
 
 use std::collections::HashMap;
 use std::fs;
@@ -138,8 +138,8 @@ impl Config {
     }
 
     /// Returns the standard path to the configuration file:
-    /// `~/.config/tincan/config.toml` (or `$XDG_CONFIG_HOME/tincan/config.toml`),
-    /// and `%APPDATA%\\tincan\\config.toml` on Windows.
+    /// `~/.config/droc/config.toml` (or `$XDG_CONFIG_HOME/droc/config.toml`),
+    /// and `%APPDATA%\\droc\\config.toml` on Windows.
     pub fn default_path() -> Option<PathBuf> {
         Self::default_path_for(cfg!(windows), |key| {
             std::env::var(key).ok().filter(|v| !v.is_empty())
@@ -151,7 +151,7 @@ impl Config {
     /// either kind of machine — otherwise the Windows rule would only ever be
     /// exercised by a Windows runner, which is how it came to be missing.
     fn default_path_for(windows: bool, env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-        let file = |dir: PathBuf| Some(dir.join("tincan").join("config.toml"));
+        let file = |dir: PathBuf| Some(dir.join("droc").join("config.toml"));
 
         // Windows sets neither XDG_CONFIG_HOME nor HOME, so a Unix-only lookup
         // returned None there and every setting the user changed was discarded
@@ -238,7 +238,7 @@ mod tests {
             env_of(&[("XDG_CONFIG_HOME", "/tmp/xdg"), ("HOME", "/home/alice")]),
         )
         .expect("a set XDG_CONFIG_HOME always yields a path");
-        assert_eq!(path, PathBuf::from("/tmp/xdg/tincan/config.toml"));
+        assert_eq!(path, PathBuf::from("/tmp/xdg/droc/config.toml"));
     }
 
     #[test]
@@ -247,7 +247,7 @@ mod tests {
             .expect("HOME alone is enough");
         assert_eq!(
             path,
-            PathBuf::from("/home/alice/.config/tincan/config.toml")
+            PathBuf::from("/home/alice/.config/droc/config.toml")
         );
     }
 
@@ -270,7 +270,7 @@ mod tests {
         .expect("APPDATA is set on every Windows session");
         assert_eq!(
             path,
-            PathBuf::from("C:/Users/alice/AppData/Roaming/tincan/config.toml")
+            PathBuf::from("C:/Users/alice/AppData/Roaming/droc/config.toml")
         );
     }
 
@@ -280,7 +280,7 @@ mod tests {
             .expect("USERPROFILE is the backstop when APPDATA is missing");
         assert_eq!(
             path,
-            PathBuf::from("C:/Users/alice/AppData/Roaming/tincan/config.toml")
+            PathBuf::from("C:/Users/alice/AppData/Roaming/droc/config.toml")
         );
     }
 

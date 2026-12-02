@@ -2184,7 +2184,7 @@ mod tests {
             assert!(shown.contains("chestnut-ferry-lens-moss"), "{shown}");
             assert_eq!(
                 app.invite_to_copy(),
-                format!("tincan join {invite}\npassphrase: chestnut-ferry-lens-moss")
+                format!("droc-cli join {invite}\npassphrase: chestnut-ferry-lens-moss")
             );
         }
     }

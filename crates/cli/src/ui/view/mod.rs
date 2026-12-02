@@ -1410,10 +1410,10 @@ mod pictures {
         let content_y = win_y + WIN_BAR_H + PAD;
 
         let room_title = if app.room_name.is_empty() {
-            "tincan".to_string()
+            "droc".to_string()
         } else {
             format!(
-                "tincan — {} (#{})",
+                "droc — {} (#{})",
                 app.room_name,
                 app.channel_name(app.viewing)
             )

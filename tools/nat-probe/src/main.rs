@@ -27,7 +27,7 @@ use iroh::endpoint::{Connection, presets};
 use iroh::{Endpoint, EndpointId, RelayMode, RelayUrl, Watcher as _};
 use serde::Serialize;
 
-const ALPN: &[u8] = b"uygulama/nat-probe/0";
+const ALPN: &[u8] = b"droc/nat-probe/0";
 /// Datagram başlığı: 8 bayt sıra numarası.
 const HEADER: usize = 8;
 

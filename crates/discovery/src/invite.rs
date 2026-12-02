@@ -72,7 +72,7 @@ pub fn decode(code: &str) -> Result<[u8; 32]> {
     Ok(key)
 }
 
-/// What someone typed after `tincan join`.
+/// What someone typed after `droc-cli join`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     /// An invite code: the coordinator's key.
@@ -88,13 +88,13 @@ pub enum Target {
 
 /// Prefix kept for invite forms a later version may add, so that this one can say it is
 /// too old instead of taking them for a room name.
-const RESERVED_PREFIX: &str = "tincan:";
+const RESERVED_PREFIX: &str = "droc:";
 
 /// Sorts out what was typed after `join`.
 ///
 /// `name@host` is a room on that relay; a bare host (anything with a dot, a `host:port`,
 /// or an `http(s)://` URL) is the relay's default room. That makes a room name with a
-/// dot in it a relay address, which is the price of `tincan join relay.example.com`.
+/// dot in it a relay address, which is the price of `droc-cli join relay.example.com`.
 pub fn parse_target(input: &str) -> Result<Target> {
     let input = input.trim();
     if input.starts_with(RESERVED_PREFIX) {
@@ -171,13 +171,13 @@ pub fn check_room_name(name: &str, relay: Option<&RelayUrl>) -> Result<()> {
     match parse_target(&typed) {
         Ok(read) if read == expected => Ok(()),
         _ => bail!(
-            "{name:?} cannot be a room name: `tincan join` would not read it back as one. \
-             leave out dots, @, a :port and a leading http:// or tincan:"
+            "{name:?} cannot be a room name: `droc-cli join` would not read it back as one. \
+             leave out dots, @, a :port and a leading http:// or droc:"
         ),
     }
 }
 
-/// Quotes a room name or invite for a `tincan join` line when the shell would split it.
+/// Quotes a room name or invite for a `droc-cli join` line when the shell would split it.
 /// `@`, `:` and `/` are plain characters to sh, zsh and fish in a word like these.
 pub fn shell_word(word: &str) -> String {
     if word
@@ -195,7 +195,7 @@ pub fn shell_word(word: &str) -> String {
 pub fn to_copy(invite: &str, passphrase: Option<&str>) -> String {
     match passphrase {
         Some(passphrase) => format!(
-            "tincan join {}\npassphrase: {passphrase}",
+            "droc-cli join {}\npassphrase: {passphrase}",
             shell_word(invite)
         ),
         None => invite.to_string(),
@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn reserved_prefix_asks_for_an_update() {
-        let Err(err) = parse_target("tincan:2/abc") else {
+        let Err(err) = parse_target("droc:2/abc") else {
             panic!("a reserved invite must not parse");
         };
         assert!(
@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn a_room_name_join_would_misread_is_refused_by_the_host() {
-        for name in ["team.alpha", "bob@home", "clan:42", "tincan:x"] {
+        for name in ["team.alpha", "bob@home", "clan:42", "droc:x"] {
             let Err(err) = check_room_name(name, None) else {
                 panic!("{name:?} would be read as something else by join");
             };
@@ -432,7 +432,7 @@ mod tests {
         let relay: RelayUrl = "https://relay.example.com".parse().unwrap();
         assert!(check_room_name("lobby", Some(&relay)).is_ok());
         assert!(check_room_name("http://x", Some(&relay)).is_err());
-        assert!(check_room_name("tincan:x", Some(&relay)).is_err());
+        assert!(check_room_name("droc:x", Some(&relay)).is_err());
     }
 
     #[test]

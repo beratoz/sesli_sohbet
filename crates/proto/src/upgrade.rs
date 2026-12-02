@@ -1,4 +1,4 @@
-//! What tincan says when it meets something only a newer version understands.
+//! What droc says when it meets something only a newer version understands.
 //!
 //! An invite in a form this version does not know, or a room that has moved on to a
 //! newer protocol, ends in the same place: one message that says what needed the newer
@@ -7,7 +7,7 @@
 use std::fmt;
 use std::path::Path;
 
-/// Asked to read or reach something that a newer tincan understands and this one does not.
+/// Asked to read or reach something that a newer droc understands and this one does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NeedsNewerTincan {
     /// What it was, as the sentence will name it: "this invite", "this room".
@@ -19,8 +19,8 @@ pub struct NeedsNewerTincan {
 impl fmt::Display for NeedsNewerTincan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.min_version {
-            Some(version) => write!(f, "{} needs tincan {version} or newer", self.what)?,
-            None => write!(f, "{} needs a newer tincan", self.what)?,
+            Some(version) => write!(f, "{} needs droc {version} or newer", self.what)?,
+            None => write!(f, "{} needs a newer droc", self.what)?,
         }
         let hint = std::env::current_exe()
             .map(|exe| update_hint(&exe))
@@ -39,21 +39,20 @@ pub fn needs_newer(what: impl Into<String>, min_version: Option<&str>) -> NeedsN
     }
 }
 
-const ALL_METHODS: &str =
-    "brew upgrade tincan, npm i -g tincan-cli@latest, or cargo install tincan-chat";
+const ALL_METHODS: &str = "brew upgrade droc, npm i -g droc-cli@latest, or cargo install droc-chat";
 
 /// The update command for the way this binary was installed, read off where it lives.
 /// A path that gives nothing away gets every method, rather than a guess.
 pub fn update_hint(exe: &Path) -> &'static str {
     let path = exe.to_string_lossy();
     if path.contains("/Cellar/") || path.contains("homebrew") {
-        "brew upgrade tincan"
+        "brew upgrade droc"
     } else if path.contains("node_modules") {
-        "npm i -g tincan-cli@latest"
+        "npm i -g droc-cli@latest"
     } else if path.contains("/.cargo/bin/") {
-        "cargo install tincan-chat"
+        "cargo install droc-chat"
     } else if path.starts_with("/nix/store/") {
-        "nix profile upgrade tincan"
+        "nix profile upgrade droc"
     } else {
         ALL_METHODS
     }
@@ -67,26 +66,24 @@ mod tests {
     #[test]
     fn update_hint_follows_the_install() {
         assert_eq!(
-            update_hint(Path::new("/opt/homebrew/Cellar/tincan/0.4.0/bin/tincan")),
-            "brew upgrade tincan"
+            update_hint(Path::new("/opt/homebrew/Cellar/droc/0.4.0/bin/droc")),
+            "brew upgrade droc"
         );
         assert_eq!(
-            update_hint(Path::new(
-                "/usr/local/lib/node_modules/tincan-cli/bin/tincan"
-            )),
-            "npm i -g tincan-cli@latest"
+            update_hint(Path::new("/usr/local/lib/node_modules/droc-cli/bin/droc")),
+            "npm i -g droc-cli@latest"
         );
         assert_eq!(
-            update_hint(Path::new("/Users/someone/.cargo/bin/tincan")),
-            "cargo install tincan-chat"
+            update_hint(Path::new("/Users/someone/.cargo/bin/droc")),
+            "cargo install droc-chat"
         );
         assert_eq!(
-            update_hint(Path::new("/nix/store/abc-tincan-0.4.0/bin/tincan")),
-            "nix profile upgrade tincan"
+            update_hint(Path::new("/nix/store/abc-droc-0.4.0/bin/droc")),
+            "nix profile upgrade droc"
         );
         assert_eq!(
-            update_hint(Path::new("/usr/local/bin/tincan")),
-            "brew upgrade tincan, npm i -g tincan-cli@latest, or cargo install tincan-chat"
+            update_hint(Path::new("/usr/local/bin/droc")),
+            "brew upgrade droc, npm i -g droc-cli@latest, or cargo install droc-chat"
         );
     }
 

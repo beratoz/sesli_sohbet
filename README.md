@@ -1,4 +1,4 @@
-# uygulama (çalışma adı)
+# droc
 
 Arkadaş grupları için açık kaynaklı, sunucusuz, düşük gecikmeli ve hafif bir sesli sohbet uygulaması. Odayı ilk açan kişi koordinatör (host) olur, ses ise katılımcılar arasında doğrudan akar.
 
@@ -12,6 +12,14 @@ Arkadaş grupları için açık kaynaklı, sunucusuz, düşük gecikmeli ve hafi
 | [docs/measurements/](docs/measurements/) | Faz 0 ölçüm protokolü ve sonuçları |
 | [relay/](relay/) | Kendi relay sunucumuzu kurma rehberi (iroh-relay) |
 | [reports/](reports/) | Mimariyi besleyen araştırma raporları |
+
+## Kurulum
+
+1. GitHub'daki **Releases** sayfasından `droc_..._x64-setup.exe` dosyasını indirip çalıştırın. Yönetici izni istemez; yalnızca sizin kullanıcınıza kurulur.
+2. Windows **"Windows bilgisayarınızı korudu"** uyarısı gösterirse **Ek bilgi → Yine de çalıştır** deyin. Uyarı, kurulum dosyası henüz dijital olarak imzalanmadığı için çıkar.
+3. Kurulumdan sonra droc tepside (saatin yanında) çalışır; simgeye tıklayınca pencere açılır.
+
+Yeni sürüm yayımlamak (geliştiriciler için): `git tag v0.1.0 && git push origin v0.1.0`. GitHub Actions kurulum dosyasını üretip Release'e ekler (`.github/workflows/release.yml`).
 
 ## Derleme
 
@@ -39,7 +47,7 @@ cargo test --workspace
 ## Deneme (pencere uygulaması)
 
 ```powershell
-.\target\release\uygulama.exe
+.\target\release\droc.exe
 ```
 
 - **Oda açma:** Takma adını yaz, "Oda aç"a bas. Bir oda adı verirsen parola üretilir; arkadaşların ad + parola ile katılır. Ad vermezsen bir davet kodu çıkar. Bilgiyi "Kopyala" ile paylaş.
@@ -56,13 +64,13 @@ Terminal istemcisi de çalışır (tincan'ın arayüzü; test ve ölçüm için)
 Odayı açmak için:
 
 ```powershell
-.\target\release\uygulama-cli.exe host
+.\target\release\droc-cli.exe host
 ```
 
 Ekrandaki davet koduyla katılmak için:
 
 ```powershell
-.\target\release\uygulama-cli.exe join <DAVET-KODU>
+.\target\release\droc-cli.exe join <DAVET-KODU>
 ```
 
 Ses seçenekleri:
