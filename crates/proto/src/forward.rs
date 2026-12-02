@@ -26,6 +26,10 @@ pub const HEADER_LEN: usize = 1 + ID_LEN;
 /// Taşınabilecek en büyük ses datagramı. Kontrol bağlantısının datagram sınırının
 /// (QUIC, ~1200 bayt) rahatça altında; bir Opus paketi bunun küçük bir kesridir.
 pub const MAX_INNER: usize = 1000;
+/// `TO_HUB` ile bu "eş": kanaldaki **herkese** dağıt (kalabalık odada seçilmiş
+/// dağıtıcı, MIMARI.md §17 Faz 2). Gönderen sesini bir kez yollar; koordinatör
+/// karıştırmadan, gönderen hariç kanaldaki herkese iletir.
+pub const EVERYONE: [u8; ID_LEN] = [0xff; ID_LEN];
 
 /// Kimliğin zarfta kullanılan kısa hâli.
 pub fn short_id(peer: &PeerId) -> [u8; ID_LEN] {

@@ -182,3 +182,44 @@ async fn the_coordinator_never_forwards_into_another_channel() -> Result<()> {
     assert!(leaked.is_err(), "başka kanala ses sızmamalı");
     Ok(())
 }
+
+/// Kalabalık kanal (7 kişi): konuşan sesini tek kopya olarak koordinatöre yollar,
+/// koordinatör karıştırmadan diğer 6 kişiye dağıtır. Katılımcılar birbirinin adresini
+/// bilmediği için ses yalnızca bu yoldan gelebilir.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_crowded_channel_is_fanned_out_by_the_coordinator() -> Result<()> {
+    let (host_ep, _host) = host().await?;
+    let mut guests = Vec::new();
+    for n in 0..7 {
+        guests.push(guest(&host_ep, &format!("kisi{n}")).await?);
+    }
+    let general = ChannelId(0);
+    for g in &guests {
+        g.session
+            .commands
+            .send(Command::SwitchChannel(Some(general)))
+            .await?;
+    }
+    let all_in = |peers: &[engine::proto::PeerInfo]| {
+        peers
+            .iter()
+            .filter(|p| p.channel == Some(ChannelId(0)))
+            .count()
+            == 7
+    };
+    for g in guests.iter_mut() {
+        wait_roster(&mut g.session, all_in).await?;
+    }
+    let ids: Vec<PeerId> = guests.iter().map(|g| g.id).collect();
+    for g in &guests {
+        g.mesh.set_membership(Some(general), ids.clone()).await;
+    }
+
+    let (speaker, listeners) = guests.split_first_mut().unwrap();
+    for listener in listeners.iter_mut() {
+        let frame = send_until_received(speaker, listener, b"herkese").await?;
+        assert_eq!(frame.from, speaker.id);
+        assert_eq!(frame.payload, b"herkese");
+    }
+    Ok(())
+}

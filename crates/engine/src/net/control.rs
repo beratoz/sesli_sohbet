@@ -660,32 +660,39 @@ async fn forward_loop(shared: Arc<Shared>, conn: Connection, from: PeerId) {
         let Some((header, _)) = VoiceHeader::parse(inner) else {
             continue;
         };
-        let target = {
+        let everyone = to == forward::EVERYONE;
+        let targets: Vec<PeerId> = {
             let room = shared.room.lock().await;
             if room.get(&from).and_then(|p| p.channel) != Some(header.channel) {
                 continue;
             }
             room.roster()
                 .into_iter()
-                .find(|p| {
+                .filter(|p| {
                     p.id != from
-                        && forward::matches(&p.id, &to)
                         && p.channel == Some(header.channel)
+                        && (everyone || forward::matches(&p.id, &to))
                 })
                 .map(|p| p.id)
+                .collect()
         };
-        let Some(target) = target else {
+        if targets.is_empty() {
+            continue;
+        }
+        let Some(frame) = forward::wrap(forward::FROM_HUB, &from_id, inner) else {
             continue;
         };
-        let link = shared
-            .links
-            .lock()
-            .ok()
-            .and_then(|links| links.get(&target).cloned());
-        if let (Some(link), Some(frame)) = (link, forward::wrap(forward::FROM_HUB, &from_id, inner))
-        {
+        let frame = bytes::Bytes::from(frame);
+        let links: Vec<Connection> = match shared.links.lock() {
+            Ok(links) => targets
+                .iter()
+                .filter_map(|t| links.get(t).cloned())
+                .collect(),
+            Err(_) => continue,
+        };
+        for link in links {
             // Kayıp ses için olağan: hata sessizce geçilir.
-            let _ = link.send_datagram(frame.into());
+            let _ = link.send_datagram(frame.clone());
         }
     }
 }
@@ -799,12 +806,16 @@ impl Client {
             .send(Event::Welcome { me, room: snapshot })
             .await
             .ok();
-        event_tx.send(session_info).await.ok();
+        event_tx.send(session_info.clone()).await.ok();
 
         // The joining side must answer voice connections too: the mesh is two-way.
         if let Some(mesh) = voice {
             // Doğrudan ulaşılamayan eşlere ses, koordinatör üzerinden de gider.
-            mesh.set_hub(coordinator, conn.clone());
+            // Hub olarak koordinatörün üye kimliği verilir: ona koordinatör üzerinden
+            // dolaşmak anlamsız (koordinatör kendine iletmez).
+            if let Event::Session { coordinator, .. } = &session_info {
+                mesh.set_hub(*coordinator, conn.clone());
+            }
             super::voice::spawn_accept(endpoint.clone(), mesh);
         }
         tokio::spawn(client_reader(recv, event_tx.clone(), endpoint.clone()));

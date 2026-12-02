@@ -19,6 +19,7 @@ audio-dsp.workspace = true
 audio-io.workspace = true
 
 anyhow.workspace = true
+bytes.workspace = true
 iroh.workspace = true
 serde.workspace = true
 tokio.workspace = true

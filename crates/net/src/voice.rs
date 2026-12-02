@@ -178,6 +178,17 @@ impl VoiceMesh {
                 datagram[VoiceHeader::SIZE..total].copy_from_slice(&payload);
                 let frame = Bytes::copy_from_slice(&datagram[..total]);
 
+                // Kalabalık kanal: ses tek kopya olarak koordinatöre gider, o herkese
+                // dağıtır. Yalnızca koordinatörün kendisine doğrudan gönderilir (kendine
+                // iletmez).
+                if let Some(hub_member) = sender.fan_out(&datagram[..total]) {
+                    let connections = sender.connections.lock().await;
+                    if let Some(conn) = connections.get(&hub_member) {
+                        let _ = conn.send_datagram(frame.clone());
+                    }
+                    continue;
+                }
+
                 let connections = sender.connections.lock().await;
                 for (peer, conn) in connections.iter() {
                     // Datagram loss is normal for audio; failures pass quietly.
@@ -394,6 +405,11 @@ async fn deliver(shared: &Shared, peer: PeerId, datagram: &[u8]) {
 /// hızda değişmez; daha sık bakmak boşa iş.
 const ROUTE_INTERVAL: Duration = Duration::from_secs(1);
 
+/// Kanalda (kendimiz hariç) bu kadar ya da daha fazla eş varsa, yani 7+ kişide, ses
+/// koordinatör üzerinden dağıtılır: konuşanın yüklemesi eş sayısından bağımsız
+/// olarak 2 kopyaya iner (MIMARI.md §17 Faz 2).
+pub const FANOUT_MIN_PEERS: usize = 6;
+
 /// Bağlantının seçili yolu doğrudan mı? Seçili yol yoksa `None`.
 fn is_direct(conn: &Connection) -> Option<bool> {
     conn.paths()
@@ -430,6 +446,29 @@ fn choose_via_hub(
 }
 
 impl Shared {
+    /// Kanal kalabalıksa sesi tek kopya olarak koordinatöre "herkese" diye yollar ve
+    /// koordinatörün üye kimliğini döndürür (ona ayrıca doğrudan gönderilmeli). Kanal
+    /// küçükse ya da koordinatör bağlantısı yoksa `None`: olağan mesh gönderimi.
+    fn fan_out(&self, datagram: &[u8]) -> Option<PeerId> {
+        let crowded = self
+            .members
+            .lock()
+            .map(|members| members.len() >= FANOUT_MIN_PEERS)
+            .unwrap_or(false);
+        if !crowded {
+            return None;
+        }
+        let (hub, link) = self
+            .hub
+            .lock()
+            .ok()?
+            .as_ref()
+            .map(|(id, c)| (*id, c.clone()))?;
+        let frame = forward::wrap(forward::TO_HUB, &forward::EVERYONE, datagram)?;
+        link.send_datagram(frame.into()).ok()?;
+        Some(hub)
+    }
+
     /// Koordinatör üzerinden gönderilmesi gereken eşlere ses datagramını zarflayıp yollar.
     fn send_via_hub(&self, datagram: &[u8]) {
         let Some(link) = self

@@ -15,6 +15,8 @@ use proto::{ChannelId, ChatLine, MAX_CHAT_CHARS, MAX_NAME_CHARS, PeerId, PeerInf
 
 /// How many chat lines are kept in memory and handed to a newcomer.
 const CHAT_HISTORY: usize = 200;
+/// Bir odada en fazla bu kadar kişi (MIMARI.md §14: Faz 2'de 10).
+pub const MAX_PEERS: usize = 10;
 
 pub struct Room {
     name: String,
@@ -127,6 +129,10 @@ impl Room {
     /// Returns the final display name, which may have been altered to break a clash.
     pub fn join(&mut self, id: PeerId, requested_name: &str) -> Result<String> {
         let name = self.sanitize_name(&id, requested_name)?;
+        ensure!(
+            self.peers.contains_key(&id) || self.peers.len() < MAX_PEERS,
+            "the room is full ({MAX_PEERS} people)"
+        );
         // Yeniden bağlanan, sıradaki yerini korur; yeni gelen sona eklenir. Sıra
         // numarası yalnızca burada, koordinatörün tek iş parçacıklı durumunda verilir:
         // eşzamanlı iki katılım aynı numarayı alamaz (MIMARI.md §7.5).
@@ -562,6 +568,11 @@ mod tests {
     fn join_sequence_numbers_are_never_reused() {
         let mut room = Room::new("r", vec!["genel".into()]).unwrap();
         for n in 1..=50u8 {
+            if room.peers.len() >= MAX_PEERS {
+                // Oda doluysa en eskiyi çıkar (sıra boşlukları oluşsun).
+                let oldest = room.roster()[0].id;
+                room.leave(&oldest);
+            }
             room.join(id(n), "x").unwrap();
             if n % 3 == 0 {
                 room.leave(&id(n - 1));
@@ -570,5 +581,19 @@ mod tests {
         let seqs: std::collections::HashSet<u64> = room.seq_of.values().copied().collect();
         assert_eq!(seqs.len(), room.seq_of.len(), "her üyenin sırası tek");
         assert_eq!(room.order.len(), room.peers.len());
+    }
+
+    #[test]
+    fn the_room_holds_ten_and_turns_the_eleventh_away() {
+        let mut room = Room::new("r", vec!["genel".into()]).unwrap();
+        for n in 0..MAX_PEERS as u8 {
+            room.join(id(n), &format!("p{n}")).unwrap();
+        }
+        let err = room.join(id(200), "fazla").unwrap_err();
+        assert!(err.to_string().contains("full"), "{err}");
+        // Yeniden bağlanan biri dolu odaya yine girebilir.
+        room.join(id(3), "p3").unwrap();
+        room.leave(&id(0));
+        room.join(id(200), "artık").unwrap();
     }
 }
