@@ -55,7 +55,7 @@ cargo test --workspace
 - **Katılma:** Davet kodunu ya da oda adını yaz (adla katılıyorsan parolasını da), "Katıl"a bas.
 - Odaya girince "genel" kanalına otomatik katılırsın. Başka kanala geçmek için kanal adına tıkla.
 - Her kişinin ses düzeyini kaydırıcıyla ayarlayabilir, "Sustur" ile kapatabilirsin.
-- **Ayarlar** sekmesi: bas-konuş tuşu (ör. `Mouse4`), ses profili, gürültü bastırma, otomatik kazanç, yankı iptali. "Kaydet ve uygula" ile kalıcı olur.
+- **Ayarlar** sekmesi: bas-konuş tuşu (ör. `Mouse4`), susturma tuşu (her basışta mikrofonu kapatır ya da açar; ör. `Pause`), ses profili, gürültü bastırma, otomatik kazanç, yankı iptali. "Kaydet ve uygula" ile kalıcı olur.
 - Pencereyi kapatınca uygulama tepside çalışmaya devam eder. Tepsi simgesine tıklayınca pencere geri gelir; çıkmak için tepsi menüsünde "Çıkış"ı seç.
 
 ## Deneme (terminal istemcisi)

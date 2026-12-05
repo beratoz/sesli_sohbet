@@ -62,6 +62,10 @@ pub struct Config {
     /// Bas-konuş tuşu bırakıldıktan sonra mikrofonun açık kalma süresi (ms).
     #[serde(default)]
     pub ptt_release_ms: Option<u64>,
+    /// Global susturma tuşu (`hotkey::Key` adı): her basışta mikrofonu kapatır ya da
+    /// açar. Yoksa susturma yalnızca pencereden yapılır.
+    #[serde(default)]
+    pub mute_key: Option<String>,
     /// Ses profili adı: normal, ultra, guvenli.
     #[serde(default)]
     pub profile: Option<String>,
@@ -101,6 +105,7 @@ impl Default for Config {
             nickname: None,
             ptt_key: None,
             ptt_release_ms: None,
+            mute_key: None,
             profile: None,
             agc: enabled(),
             echo_cancel: false,
@@ -402,6 +407,7 @@ mod tests {
             nickname: Some("ayşe".into()),
             ptt_key: Some("Mouse4".into()),
             ptt_release_ms: Some(200),
+            mute_key: Some("Pause".into()),
             profile: Some("guvenli".into()),
             agc: false,
             echo_cancel: true,

@@ -67,13 +67,18 @@
   <section class="page hidden" data-page="settings">
     <label class="row">
       <span class="label">Bas-konuş tuşu</span>
-      <input id="s-ptt-key" placeholder="Boş: sürekli açık. Örn. Mouse4, Mouse5, F13, CapsLock, V">
+      <input id="s-ptt-key" class="key-capture" readonly placeholder="Tıkla, sonra tuşa bas (boş: mikrofon sürekli açık)">
     </label>
     <label class="row">
       <span class="label">Bırakma gecikmesi</span>
       <input id="s-ptt-release" type="range" min="0" max="500" step="10">
       <span id="s-ptt-release-text" class="value"></span>
     </label>
+    <label class="row">
+      <span class="label">Susturma tuşu</span>
+      <input id="s-mute-key" class="key-capture" readonly placeholder="Tıkla, sonra tuşa bas (boş: yok)">
+    </label>
+    <p class="hint">Tuş seçmek için kutuya tıkla, sonra klavyede bir tuşa ya da farenin orta veya yan tuşuna bas. Esc kutuyu temizler. Susturma tuşu her basışta mikrofonu kapatır ya da açar. Kısayollar oyun açıkken de çalışır ama tuşu oyundan saklamaz; oyunun kullanmadığı bir tuş seç (ör. Pause, ScrollLock, F13, numpad tuşları, Mouse4, Mouse5).</p>
     <label class="row">
       <span class="label">Ses profili</span>
       <select id="s-profile">
@@ -95,7 +100,7 @@
       <button id="s-save" class="primary">Kaydet ve uygula</button>
       <span id="s-status" class="status"></span>
     </div>
-    <p class="hint">Oyun yönetici olarak çalışıyorsa ve bas-konuş tuşu tepki vermiyorsa bu uygulamayı da yönetici olarak çalıştır.</p>
+    <p class="hint">Oyun yönetici olarak çalışıyorsa ve kısayol tuşları tepki vermiyorsa bu uygulamayı da yönetici olarak çalıştır.</p>
   </section>
 
   <!-- Hakkında -->

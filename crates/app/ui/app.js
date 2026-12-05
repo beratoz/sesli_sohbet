@@ -190,6 +190,7 @@ function renderChat(lines, channelName) {
 }
 
 let pttKey = "";
+let muteKey = "";
 
 function render(view) {
   screen = view.screen;
@@ -209,7 +210,7 @@ function render(view) {
   renderChannels(view.channels);
   renderChat(view.chat, view.chatChannel);
 
-  $("mute").textContent = view.muted ? "🎙 Mikrofon kapalı" : "🎙 Mikrofon açık";
+  $("mute").textContent = (view.muted ? "🎙 Mikrofon kapalı" : "🎙 Mikrofon açık") + (muteKey ? ` (${muteKey})` : "");
   $("mute").classList.toggle("on", view.muted);
   $("deafen").textContent = view.deafened ? "🎧 Kulaklık kapalı" : "🎧 Kulaklık açık";
   $("deafen").classList.toggle("on", view.deafened);
@@ -229,10 +230,70 @@ function showReleaseText() {
 }
 $("s-ptt-release").addEventListener("input", showReleaseText);
 
+// Kısayol kutuları: tuşun adı yazılmaz, kutuya tıklayıp tuşa basılır. Adlar
+// `hotkey::Key` ile aynıdır (KeyboardEvent.code → droc tuş adı).
+const KEY_NAMES = {
+  Space: "Space", Enter: "Enter", Backspace: "Backspace", CapsLock: "CapsLock",
+  PageUp: "PageUp", PageDown: "PageDown", End: "End", Home: "Home",
+  Insert: "Insert", Delete: "Delete", Pause: "Pause", ScrollLock: "ScrollLock",
+  ArrowLeft: "Left", ArrowUp: "Up", ArrowRight: "Right", ArrowDown: "Down",
+  ShiftLeft: "LShift", ShiftRight: "RShift", ControlLeft: "LCtrl", ControlRight: "RCtrl",
+  AltLeft: "LAlt", AltRight: "RAlt", Backquote: "Backquote",
+  NumpadMultiply: "NumpadMultiply", NumpadAdd: "NumpadAdd", NumpadSubtract: "NumpadSubtract",
+  NumpadDecimal: "NumpadDecimal", NumpadDivide: "NumpadDivide",
+};
+const MOUSE_NAMES = { 1: "Mouse3", 3: "Mouse4", 4: "Mouse5" };
+
+function keyName(e) {
+  const code = e.code;
+  if (Object.hasOwn(KEY_NAMES, code)) return KEY_NAMES[code];
+  let m = /^Key([A-Z])$/.exec(code) || /^Digit([0-9])$/.exec(code);
+  if (m) return m[1];
+  m = /^Numpad([0-9])$/.exec(code);
+  if (m) return "Numpad" + m[1];
+  const fkey = (name) => {
+    const f = /^F([0-9]{1,2})$/.exec(name);
+    return f && Number(f[1]) >= 1 && Number(f[1]) <= 24 ? "F" + f[1] : null;
+  };
+  if (code) return fkey(code);
+  // Bazı klavyeler ve sürücüler nadir tuşlarda (Pause, ScrollLock, F13–F24) `code`
+  // alanını boş gönderir; o zaman tuşun adına bakılır. Harfler için bakılmaz: ad
+  // klavye düzenine göre değişir.
+  if (Object.hasOwn(KEY_NAMES, e.key) && KEY_NAMES[e.key] === e.key) return e.key;
+  return fkey(e.key);
+}
+
+for (const input of document.querySelectorAll(".key-capture")) {
+  input.addEventListener("keydown", (e) => {
+    if (e.code === "Tab") return; // klavyeyle bir sonraki alana geçilebilsin
+    e.preventDefault();
+    if (e.code === "Escape") {
+      input.value = "";
+      return;
+    }
+    const name = keyName(e);
+    if (name) input.value = name;
+    else $("s-status").textContent = "Bu tuş kısayol olamaz, başka bir tuş seç.";
+  });
+  input.addEventListener("mousedown", (e) => {
+    const name = MOUSE_NAMES[e.button];
+    if (!name) return;
+    e.preventDefault();
+    input.focus();
+    input.value = name;
+  });
+  // Yan fare tuşları tarayıcıda "geri/ileri" anlamına da gelir: kutudayken engelle.
+  input.addEventListener("mouseup", (e) => {
+    if (MOUSE_NAMES[e.button]) e.preventDefault();
+  });
+  input.addEventListener("auxclick", (e) => e.preventDefault());
+}
+
 function fillSettings(s) {
   $("nickname").value = s.nickname;
   $("s-ptt-key").value = s.pttKey;
   $("s-ptt-release").value = String(Math.min(s.pttReleaseMs, 500));
+  $("s-mute-key").value = s.muteKey;
   $("s-profile").value = s.profile;
   $("s-denoise").checked = s.denoise;
   $("s-agc").checked = s.agc;
@@ -240,6 +301,7 @@ function fillSettings(s) {
   $("s-relays").value = s.relays;
   $("s-n0").checked = s.useN0Relays;
   pttKey = s.pttKey;
+  muteKey = s.muteKey;
   showReleaseText();
 }
 
@@ -248,6 +310,7 @@ $("s-save").addEventListener("click", () => {
     nickname: $("nickname").value,
     pttKey: $("s-ptt-key").value.trim(),
     pttReleaseMs: Number($("s-ptt-release").value),
+    muteKey: $("s-mute-key").value.trim(),
     profile: $("s-profile").value,
     agc: $("s-agc").checked,
     echoCancel: $("s-echo").checked,
@@ -256,6 +319,7 @@ $("s-save").addEventListener("click", () => {
     useN0Relays: $("s-n0").checked,
   };
   pttKey = settings.pttKey;
+  muteKey = settings.muteKey;
   invoke("apply_settings", { settings });
 });
 

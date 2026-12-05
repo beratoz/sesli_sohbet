@@ -1,4 +1,5 @@
-//! Global bas-konuş (push-to-talk): oyun odaktayken de çalışan "basılı tut" tuşu.
+//! Global kısayol tuşları: oyun odaktayken de çalışan bas-konuş (push-to-talk, "basılı
+//! tut") ve aç/kapa tuşları (ör. susturma, `ToggleKey`).
 //!
 //! **Yöntem:** Tuşun durumu 10 ms'de bir `GetAsyncKeyState` ile okunur. Klavye kancası
 //! (`SetWindowsHookEx`) ya da `RegisterHotKey` kullanılmaz:
@@ -202,10 +203,83 @@ impl Hold {
     }
 }
 
-/// Arka planda tuşu izleyen iş parçacığı. Bırakılınca (drop) durur.
-pub struct PushToTalk {
+/// Aç/kapa tuşu için basış algılayıcı: tuşa her basışta bir kez tetiklenir. Basılı
+/// tutmak tekrar tetiklemez.
+#[derive(Debug)]
+pub struct Press {
+    down: bool,
+}
+
+impl Press {
+    /// İzleme başladığında tuş zaten basılıysa (ör. ayarı kaydederken) o basış
+    /// sayılmaz: önce bırakılması gerekir.
+    pub fn new() -> Self {
+        Self { down: true }
+    }
+
+    /// Tuşun şu anki durumunu alır; yeni bir basışsa `true` döner.
+    pub fn update(&mut self, pressed: bool) -> bool {
+        let fired = pressed && !self.down;
+        self.down = pressed;
+        fired
+    }
+}
+
+impl Default for Press {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Tuşu 10 ms'de bir okuyan arka plan iş parçacığı. Bırakılınca (drop) durur.
+///
+/// `step` her okumada `Some((basılı mı, an))` ile, durunca son bir kez `None` ile
+/// çağrılır.
+struct Poller {
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Poller {
+    fn spawn(
+        name: &str,
+        key: Key,
+        mut step: impl FnMut(Option<(bool, Instant)>) + Send + 'static,
+    ) -> Result<Self, String> {
+        if !platform::SUPPORTED {
+            return Err("global kısayol tuşları şimdilik yalnızca Windows'ta destekleniyor".into());
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let thread = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                while !stopping.load(Ordering::Relaxed) {
+                    step(Some((platform::is_down(key), Instant::now())));
+                    std::thread::sleep(POLL_INTERVAL);
+                }
+                step(None);
+            })
+            .map_err(|err| format!("{name} iş parçacığı başlatılamadı: {err}"))?;
+        Ok(Self {
+            stop,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Poller {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Bas-konuş tuşunu izler. Bırakılınca (drop) durur.
+pub struct PushToTalk {
+    _poller: Poller,
 }
 
 impl PushToTalk {
@@ -217,39 +291,42 @@ impl PushToTalk {
         release_delay: Duration,
         on_change: impl Fn(bool) + Send + 'static,
     ) -> Result<Self, String> {
-        if !platform::SUPPORTED {
-            return Err("global bas-konuş şimdilik yalnızca Windows'ta destekleniyor".into());
-        }
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopping = stop.clone();
-        let thread = std::thread::Builder::new()
-            .name("push-to-talk".into())
-            .spawn(move || {
-                let mut hold = Hold::new(release_delay);
-                while !stopping.load(Ordering::Relaxed) {
-                    if let Some(talking) = hold.update(platform::is_down(key), Instant::now()) {
-                        on_change(talking);
-                    }
-                    std::thread::sleep(POLL_INTERVAL);
+        let mut hold = Hold::new(release_delay);
+        let poller = Poller::spawn("push-to-talk", key, move |sample| match sample {
+            Some((pressed, now)) => {
+                if let Some(talking) = hold.update(pressed, now) {
+                    on_change(talking);
                 }
+            }
+            None => {
                 if hold.talking() {
                     on_change(false);
                 }
-            })
-            .map_err(|err| format!("bas-konuş iş parçacığı başlatılamadı: {err}"))?;
-        Ok(Self {
-            stop,
-            thread: Some(thread),
-        })
+            }
+        })?;
+        Ok(Self { _poller: poller })
     }
 }
 
-impl Drop for PushToTalk {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+/// Aç/kapa tuşunu (ör. susturma) izler. Bırakılınca (drop) durur.
+pub struct ToggleKey {
+    _poller: Poller,
+}
+
+impl ToggleKey {
+    /// `key` tuşuna her basışta `on_press` bir kez çağrılır. Bas-konuş gibi oyunun
+    /// girdisine dokunmaz: oyun da tuşa basıldığını görür. Çağrı izleme iş parçacığında
+    /// yapılır; hızlı olmalı.
+    pub fn spawn(key: Key, on_press: impl Fn() + Send + 'static) -> Result<Self, String> {
+        let mut press = Press::new();
+        let poller = Poller::spawn("toggle-key", key, move |sample| {
+            if let Some((pressed, _)) = sample
+                && press.update(pressed)
+            {
+                on_press();
+            }
+        })?;
+        Ok(Self { _poller: poller })
     }
 }
 
@@ -374,12 +451,33 @@ mod tests {
         assert_eq!(hold.update(false, t + POLL_INTERVAL), Some(false));
     }
 
+    #[test]
+    fn each_press_toggles_once() {
+        let mut press = Press::new();
+        assert!(!press.update(false));
+        assert!(press.update(true), "basış");
+        assert!(!press.update(true), "basılı tutmak tekrar etmez");
+        assert!(!press.update(true));
+        assert!(!press.update(false), "bırakmak tetiklemez");
+        assert!(press.update(true), "ikinci basış");
+    }
+
+    #[test]
+    fn a_key_already_held_when_watching_starts_does_not_count() {
+        let mut press = Press::new();
+        assert!(!press.update(true));
+        assert!(!press.update(false));
+        assert!(press.update(true));
+    }
+
     #[cfg(windows)]
     #[test]
-    fn the_watcher_starts_and_stops_cleanly() {
+    fn the_watchers_start_and_stop_cleanly() {
         // F24 fiziksel klavyelerde neredeyse hiç yok: test sırasında basılı olmaz.
         let ptt = PushToTalk::spawn("F24".parse().unwrap(), DEFAULT_RELEASE_DELAY, |_| {}).unwrap();
+        let toggle = ToggleKey::spawn("F23".parse().unwrap(), || panic!("basılmadı")).unwrap();
         std::thread::sleep(POLL_INTERVAL * 3);
         drop(ptt);
+        drop(toggle);
     }
 }

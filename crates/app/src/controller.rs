@@ -57,6 +57,8 @@ pub struct Settings {
     pub nickname: String,
     pub ptt_key: String,
     pub ptt_release_ms: u64,
+    /// Her basışta mikrofonu kapatıp açan tuş (boş: yok).
+    pub mute_key: String,
     pub profile: Profile,
     pub agc: bool,
     pub echo_cancel: bool,
@@ -81,6 +83,7 @@ impl Settings {
             ptt_release_ms: config
                 .ptt_release_ms
                 .unwrap_or(hotkey::DEFAULT_RELEASE_DELAY.as_millis() as u64),
+            mute_key: config.mute_key.clone().unwrap_or_default(),
             profile: config
                 .profile
                 .as_deref()
@@ -99,6 +102,7 @@ impl Settings {
         config.nickname = Some(self.nickname.clone()).filter(|n| !n.trim().is_empty());
         config.ptt_key = Some(self.ptt_key.clone()).filter(|k| !k.trim().is_empty());
         config.ptt_release_ms = Some(self.ptt_release_ms);
+        config.mute_key = Some(self.mute_key.clone()).filter(|k| !k.trim().is_empty());
         config.profile = Some(self.profile.name().to_string());
         config.agc = self.agc;
         config.echo_cancel = self.echo_cancel;
@@ -137,6 +141,8 @@ pub struct SettingsDto {
     pub nickname: String,
     pub ptt_key: String,
     pub ptt_release_ms: u64,
+    #[serde(default)]
+    pub mute_key: String,
     pub profile: String,
     pub agc: bool,
     pub echo_cancel: bool,
@@ -151,6 +157,7 @@ impl From<&Settings> for SettingsDto {
             nickname: s.nickname.clone(),
             ptt_key: s.ptt_key.clone(),
             ptt_release_ms: s.ptt_release_ms,
+            mute_key: s.mute_key.clone(),
             profile: s.profile.name().to_string(),
             agc: s.agc,
             echo_cancel: s.echo_cancel,
@@ -167,6 +174,7 @@ impl From<SettingsDto> for Settings {
             nickname: d.nickname.trim().to_string(),
             ptt_key: d.ptt_key.trim().to_string(),
             ptt_release_ms: d.ptt_release_ms.min(2000),
+            mute_key: d.mute_key.trim().to_string(),
             profile: d.profile.parse().unwrap_or_default(),
             agc: d.agc,
             echo_cancel: d.echo_cancel,
@@ -333,6 +341,7 @@ pub struct Controller {
     live: Option<Live>,
     ptt_held: bool,
     ptt_watcher: Option<hotkey::PushToTalk>,
+    mute_watcher: Option<hotkey::ToggleKey>,
     status: String,
     error: String,
     settings_status: String,
@@ -354,6 +363,7 @@ impl Controller {
             live: None,
             ptt_held: false,
             ptt_watcher: None,
+            mute_watcher: None,
             status: String::new(),
             error: String::new(),
             settings_status: String::new(),
@@ -362,7 +372,7 @@ impl Controller {
             publish: Box::new(publish),
             quit: Box::new(quit),
         };
-        controller.restart_ptt();
+        controller.restart_hotkeys();
         controller
     }
 
@@ -666,9 +676,7 @@ impl Controller {
             self.settings_status = format!("{err:#}");
             return;
         }
-        if !settings.ptt_key.trim().is_empty()
-            && let Err(err) = settings.ptt_key.parse::<hotkey::Key>()
-        {
+        if let Err(err) = check_hotkeys(&settings) {
             self.settings_status = err;
             return;
         }
@@ -689,28 +697,36 @@ impl Controller {
                 .store(self.settings.echo_cancel, Relaxed);
             voice.io.denoise.store(self.settings.denoise, Relaxed);
         }
-        self.restart_ptt();
+        self.restart_hotkeys();
         self.apply_mic();
     }
 
-    /// Bas-konuş tuşu izleyicisini ayara göre (yeniden) başlatır.
-    fn restart_ptt(&mut self) {
+    /// Bas-konuş ve susturma tuşu izleyicilerini ayara göre (yeniden) başlatır.
+    fn restart_hotkeys(&mut self) {
         self.ptt_watcher = None;
+        self.mute_watcher = None;
         self.ptt_held = false;
-        let key = self.settings.ptt_key.trim();
-        if key.is_empty() {
-            return;
+
+        if let Ok(key) = self.settings.ptt_key.trim().parse::<hotkey::Key>() {
+            let tx = self.msg_tx.clone();
+            let delay = Duration::from_millis(self.settings.ptt_release_ms);
+            match hotkey::PushToTalk::spawn(key, delay, move |held| {
+                let _ = tx.send(Msg::PttHeld(held));
+            }) {
+                Ok(watcher) => self.ptt_watcher = Some(watcher),
+                Err(err) => self.settings_status = err,
+            }
         }
-        let Ok(key) = key.parse::<hotkey::Key>() else {
-            return;
-        };
-        let tx = self.msg_tx.clone();
-        let delay = Duration::from_millis(self.settings.ptt_release_ms);
-        match hotkey::PushToTalk::spawn(key, delay, move |held| {
-            let _ = tx.send(Msg::PttHeld(held));
-        }) {
-            Ok(watcher) => self.ptt_watcher = Some(watcher),
-            Err(err) => self.settings_status = err,
+
+        if let Ok(key) = self.settings.mute_key.trim().parse::<hotkey::Key>() {
+            let tx = self.msg_tx.clone();
+            // Pencereden susturmayla aynı yol: odada değilken bir şey yapmaz.
+            match hotkey::ToggleKey::spawn(key, move || {
+                let _ = tx.send(Msg::ToggleMute);
+            }) {
+                Ok(watcher) => self.mute_watcher = Some(watcher),
+                Err(err) => self.settings_status = err,
+            }
         }
     }
 
@@ -915,6 +931,23 @@ fn parse_id(hex: &str) -> Option<PeerId> {
     Some(PeerId(bytes))
 }
 
+/// Kısayol tuşu ayarlarını denetler: adlar geçerli mi, bas-konuş ile susturma aynı
+/// tuş mu? (Aynı tuş olsaydı her konuşmaya başlayışta mikrofon kapanırdı.)
+fn check_hotkeys(settings: &Settings) -> Result<(), String> {
+    let parse = |name: &str| -> Result<Option<hotkey::Key>, String> {
+        match name.trim() {
+            "" => Ok(None),
+            name => name.parse().map(Some),
+        }
+    };
+    let ptt = parse(&settings.ptt_key)?;
+    let mute = parse(&settings.mute_key)?;
+    if ptt.is_some() && ptt == mute {
+        return Err("Susturma tuşu bas-konuş tuşuyla aynı olamaz.".into());
+    }
+    Ok(())
+}
+
 async fn next_event(events: Option<&mut mpsc::Receiver<Event>>) -> Option<Event> {
     match events {
         Some(events) => events.recv().await,
@@ -938,6 +971,56 @@ async fn next_watch<T: Clone>(rx: Option<&mut watch::Receiver<T>>) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hotkeys_must_be_real_keys_and_differ() {
+        let with = |ptt: &str, mute: &str| Settings {
+            ptt_key: ptt.into(),
+            mute_key: mute.into(),
+            ..test_settings()
+        };
+        assert!(
+            check_hotkeys(&with("", "")).is_ok(),
+            "ikisi de boş olabilir"
+        );
+        assert!(check_hotkeys(&with("Mouse4", "Pause")).is_ok());
+        assert!(check_hotkeys(&with("", "Pause")).is_ok());
+        assert!(check_hotkeys(&with("Mouse4", "")).is_ok());
+        assert!(check_hotkeys(&with("Mouse4", "nonsense")).is_err());
+        assert!(check_hotkeys(&with("nonsense", "")).is_err());
+        let same = check_hotkeys(&with("Mouse4", "xbutton1")).unwrap_err();
+        assert!(same.contains("aynı"), "{same}");
+    }
+
+    #[test]
+    fn the_mute_key_survives_the_trip_through_the_interface() {
+        let settings = Settings {
+            mute_key: "Pause".into(),
+            ..test_settings()
+        };
+        let back = Settings::from(SettingsDto::from(&settings));
+        assert_eq!(back, settings);
+        // Eski arayüzden (alan yok) gelen ayar: susturma tuşu yok sayılır.
+        let mut json = serde_json::to_value(SettingsDto::from(&settings)).unwrap();
+        json.as_object_mut().unwrap().remove("muteKey");
+        let old: SettingsDto = serde_json::from_value(json).unwrap();
+        assert_eq!(old.mute_key, "");
+    }
+
+    fn test_settings() -> Settings {
+        Settings {
+            nickname: "ayşe".into(),
+            ptt_key: String::new(),
+            ptt_release_ms: 150,
+            mute_key: String::new(),
+            profile: Profile::Normal,
+            agc: true,
+            echo_cancel: false,
+            denoise: true,
+            relays: String::new(),
+            use_n0_relays: true,
+        }
+    }
 
     #[test]
     fn peer_ids_survive_the_trip_through_the_interface() {
@@ -978,6 +1061,7 @@ mod tests {
                 nickname: nickname.into(),
                 ptt_key: String::new(),
                 ptt_release_ms: 150,
+                mute_key: String::new(),
                 profile: Profile::Normal,
                 agc: true,
                 echo_cancel: false,

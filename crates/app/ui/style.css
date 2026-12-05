@@ -37,6 +37,9 @@ input, select, button {
 }
 input:focus, select:focus { outline: 2px solid var(--accent-dark); outline-offset: -1px; }
 input { user-select: text; }
+/* Kısayol kutusu: yazılmaz, tıklanıp tuşa basılır. */
+.key-capture { cursor: pointer; caret-color: transparent; user-select: none; }
+.key-capture:focus { outline-color: var(--accent); }
 button { cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--muted); }
 button:disabled { opacity: .5; cursor: default; }
