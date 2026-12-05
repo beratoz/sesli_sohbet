@@ -287,7 +287,14 @@ async fn a_closed_named_room_says_so_quickly() -> Result<()> {
     })
     .await?;
 
+    // Since host migration, a host that leaves with someone still in the room hands it
+    // over instead of closing it. The room closes when its last member leaves: Bob goes
+    // first, then Alice. (The host's first roster, of Alice alone, is still queued: wait
+    // past Bob's arrival before waiting for his departure.)
     let mut host = host;
+    wait_for_roster(&mut host, 2).await?;
+    guest.commands.send(Command::Quit).await?;
+    wait_for_roster(&mut host, 1).await?;
     host.commands.send(Command::Quit).await?;
     // The host hears the room has closed only once its record is down.
     loop {
@@ -299,8 +306,10 @@ async fn a_closed_named_room_says_so_quickly() -> Result<()> {
     }
 
     // The empty record takes a moment to reach n0's lookups: asked at once, they still
-    // hand out the old one.
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    // hand out the old one. Its copy in the DHT is written in the background and takes
+    // longer still here: this room closed within seconds of opening, while its first
+    // DHT record was still being written, and the empty one has to wait for that.
+    tokio::time::sleep(Duration::from_secs(10)).await;
     let started = tokio::time::Instant::now();
     let late = Client::connect(bind(None).await?, target, secret.key(), "carol", None).await;
     assert!(late.is_err(), "the room is gone");

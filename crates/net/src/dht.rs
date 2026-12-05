@@ -21,6 +21,8 @@ use tracing::debug;
 const RECORD_TTL: u32 = 30;
 /// Kaydın DHT'de tazelenme aralığı. DHT düğümleri kayıtları birkaç saat saklar.
 const REPUBLISH: Duration = Duration::from_secs(10 * 60);
+/// Yazım başarısız olduysa yeniden deneme aralığı.
+const RETRY: Duration = Duration::from_secs(30);
 /// İlk yayımdan önce uç noktanın adreslerini öğrenmesi için bekleme.
 const FIRST_PUBLISH_DELAY: Duration = Duration::from_secs(3);
 
@@ -65,19 +67,82 @@ pub fn spawn_publisher(endpoint: Endpoint) {
             if let Some(relay) = addr.relay_urls().next() {
                 info = info.with_relay_url(relay.clone());
             }
-            match info
+            let next = match info
                 .to_pkarr_signed_packet(endpoint.secret_key(), RECORD_TTL)
                 .ok()
                 .as_ref()
                 .and_then(to_pkarr)
             {
                 Some(packet) => match client.publish(&packet).await {
-                    Ok(_) => debug!("adres kaydı DHT'ye yazıldı"),
-                    Err(err) => debug!("adres kaydı DHT'ye yazılamadı: {err}"),
+                    Ok(_) => {
+                        debug!("adres kaydı DHT'ye yazıldı");
+                        REPUBLISH
+                    }
+                    Err(err) => {
+                        // Örneğin aynı adla az önce kapanan odanın boş kaydı hâlâ
+                        // yazılıyorsa: on dakika beklemeden yeniden dene.
+                        debug!("adres kaydı DHT'ye yazılamadı: {err}");
+                        RETRY
+                    }
                 },
-                None => debug!("adres kaydı imzalanamadı"),
+                None => {
+                    debug!("adres kaydı imzalanamadı");
+                    REPUBLISH
+                }
+            };
+            tokio::time::sleep(next).await;
+        }
+    });
+}
+
+/// Boş kaydı DHT'ye yazmak için en fazla bu kadar uğraşılır.
+const RETRACT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Aynı anahtarın önceki yazımı hâlâ sürüyorsa yeniden deneme aralığı.
+const CONFLICT_RETRY: Duration = Duration::from_millis(500);
+
+/// Oda kapanırken DHT'deki adres kaydını boş bir kayıtla değiştirir.
+///
+/// Yapılmazsa DHT eski adresi saatlerce dağıtır: odayı sonradan arayan kişi kimsenin
+/// yanıt vermediği adrese gönderilir ve "oda kapalı" haberini ancak iroh'un 30 sn'lik
+/// bağlantı zaman aşımından sonra alır. Boş kayıt daha yeni bir zaman damgası taşıdığı
+/// için eskisinin yerine geçer. Aynı adla yeniden açılan bir oda da yeni kaydıyla bunun
+/// yerine geçer. Kayıt yalnızca halefi olmayan, gerçekten kapanan odalar için geri
+/// alınır.
+///
+/// Yazma arka planda yapılır. Bir DHT yazımı birkaç saniye sürer ve odadan çıkmak bunu
+/// beklememeli. Eski kaydın yazımı o an hâlâ sürüyorsa (oda açıldıktan hemen sonra ya
+/// da kayıt tazelenirken kapandıysa) DHT düğümü yenisini çakışma diye reddeder; o yazım
+/// bitene kadar yeniden denenir.
+pub fn spawn_retract(secret: &iroh::SecretKey) {
+    let Some(client) = client() else {
+        return;
+    };
+    let Some(packet) = EndpointInfo::new(secret.public())
+        .to_pkarr_signed_packet(secret, RECORD_TTL)
+        .ok()
+        .as_ref()
+        .and_then(to_pkarr)
+    else {
+        debug!("boş adres kaydı imzalanamadı");
+        return;
+    };
+    tokio::spawn(async move {
+        let attempts = async {
+            loop {
+                match client.publish(&packet).await {
+                    Ok(_) => break debug!("adres kaydı DHT'den geri alındı"),
+                    Err(pkarr::errors::PublishError::NotMostRecent) => {
+                        tokio::time::sleep(CONFLICT_RETRY).await;
+                    }
+                    Err(err) => break debug!("adres kaydı DHT'den geri alınamadı: {err}"),
+                }
             }
-            tokio::time::sleep(REPUBLISH).await;
+        };
+        if tokio::time::timeout(RETRACT_TIMEOUT, attempts)
+            .await
+            .is_err()
+        {
+            debug!("DHT'deki adres kaydını geri almaktan vazgeçildi");
         }
     });
 }

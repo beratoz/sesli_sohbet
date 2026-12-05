@@ -97,4 +97,6 @@ Ayrıntılar: [MIMARI.md §17](MIMARI.md#17-yol-haritası).
 
 ## Lisans
 
-MIT OR Apache-2.0 (planlanan).
+İsteğinize göre [MIT](LICENSE-MIT) ya da [Apache 2.0](LICENSE-APACHE) lisansıyla kullanabilirsiniz.
+
+droc, başka açık kaynak projelerin kodunu ve kütüphanelerini de içerir; kaynaklar ve lisans metinleri [NOTICE](NOTICE) dosyasında.

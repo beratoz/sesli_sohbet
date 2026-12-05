@@ -13,17 +13,29 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# Varsayılan: hiçbir yazma izni yok. Yalnızca sürüm işi, Release oluşturmak için
+# depo içeriğine yazabilir.
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 90
+    permissions:
+      contents: write
     steps:
       - name: Kaynak kodu al
         # actions/checkout v4.4.0
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          # Yazma izinli belirteç .git/config'te bırakılmaz; derleme sırasında çalışan
+          # bağımlılık betikleri ona erişemez. Belirteç yalnızca son adımda verilir.
+          persist-credentials: false
 
       - name: Rust araç zinciri
         shell: pwsh
@@ -36,7 +48,7 @@ jobs:
         shell: pwsh
         # Bağımlılıklarda bilinen bir açık varsa sürüm yayımlanmaz.
         run: |
-          cargo install cargo-audit --locked
+          cargo install cargo-audit --version 0.23.0 --locked
           cargo audit
 
       - name: Testler
@@ -46,7 +58,7 @@ jobs:
 
       - name: tauri-cli
         shell: pwsh
-        run: cargo install tauri-cli --version "^2" --locked
+        run: cargo install tauri-cli --version 2.13.0 --locked
 
       - name: Kurulum dosyasını üret
         shell: pwsh
@@ -82,13 +94,20 @@ jobs:
 
       - name: GitHub Release
         shell: pwsh
+        # Etiket adı ve dosya yolu betiğe metin olarak gömülmez, ortam değişkeniyle
+        # verilir; böylece tuhaf bir etiket adı komut olarak çalıştırılamaz.
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
+          SETUP_PATH: ${{ steps.setup.outputs.path }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          if ("${{ github.ref_type }}" -eq "tag") {
-            gh release create $tag "${{ steps.setup.outputs.path }}" --title "droc $tag" --notes-file notes.md
+          if ($env:REF_TYPE -eq "tag") {
+            gh release create $env:REF_NAME $env:SETUP_PATH --title "droc $($env:REF_NAME)" --notes-file notes.md
           } else {
-            $draft = "taslak-${{ github.run_number }}"
-            gh release create $draft "${{ steps.setup.outputs.path }}" --title "droc (taslak $draft)" --notes-file notes.md --draft --target "${{ github.sha }}"
+            $draft = "taslak-$($env:RUN_NUMBER)"
+            gh release create $draft $env:SETUP_PATH --title "droc (taslak $draft)" --notes-file notes.md --draft --target $env:COMMIT_SHA
           }

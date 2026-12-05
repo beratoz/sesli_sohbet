@@ -295,6 +295,10 @@ pub fn publishes_to_n0<'a>(relays: impl IntoIterator<Item = &'a RelayUrl>) -> bo
 /// and passphrase is reached as quickly as before, because its fresh record replaces
 /// this one.
 ///
+/// The same record also sits in the BitTorrent DHT (the second lookup layer), where it
+/// would outlive the room by hours and send joiners to the dead address all the same,
+/// so it is replaced there too, in the background (`dht::spawn_retract`).
+///
 /// An endpoint with no relay publishes nothing to take down (the offline test
 /// endpoints), and one that cannot reach n0 quickly is left as it is: leaving a room
 /// never waits on this for long.
@@ -302,7 +306,9 @@ pub async fn close_and_retract(endpoint: &Endpoint) {
     const RETRACT_TIMEOUT: Duration = Duration::from_secs(2);
 
     let addr = endpoint.addr();
-    let publishes = take_published(endpoint.id()) || publishes_to_n0(addr.relay_urls());
+    // Every endpoint marked as published also wrote its record to the DHT (`bind`).
+    let on_dht = take_published(endpoint.id());
+    let publishes = on_dht || publishes_to_n0(addr.relay_urls());
     let client = match (endpoint.dns_resolver(), N0_DNS_PKARR_RELAY_PROD.parse()) {
         (Ok(resolver), Ok(relay)) if publishes => Some(PkarrRelayClient::new(
             relay,
@@ -313,6 +319,9 @@ pub async fn close_and_retract(endpoint: &Endpoint) {
     };
     let secret = endpoint.secret_key().clone();
     endpoint.close().await;
+    if on_dht {
+        crate::dht::spawn_retract(&secret);
+    }
 
     let Some(client) = client else {
         return;

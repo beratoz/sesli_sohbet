@@ -45,7 +45,7 @@ Daha önceki adımlarda yapılanlar: yeni eklenen her bağımlılığın derleme
 - GitHub hesabında iki aşamalı doğrulamayı (2FA) açın.
 - `main` dalına koruma kuralı ekleyin: zorla gönderme kapalı, değişiklikler PR ile.
 - Settings → Actions → General: "Workflow permissions" varsayılanını **Read** yapın (sürüm iş akışı kendi iznini zaten istiyor).
-- Lisans dosyalarını (`LICENSE-MIT`, `LICENSE-APACHE`) ekleyin.
+- Secret scanning ve push protection özelliklerini açın (Settings → Code security; herkese açık depolarda ücretsiz).
 
 ## Açık bildirmek
 
