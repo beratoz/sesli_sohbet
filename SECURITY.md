@@ -1,6 +1,6 @@
 # droc güvenlik notları
 
-Son inceleme: 2026-12-02. Bu belge droc'un neye karşı korunduğunu, incelemede bulunup kapatılan açıkları, bilinen sınırları ve kullanıcıya önerileri anlatır.
+Son inceleme: 2026-12-05 (v0.1.1). Bu belge droc'un neye karşı korunduğunu, incelemede bulunup kapatılan açıkları, bilinen sınırları ve kullanıcıya önerileri anlatır.
 
 ## Güven modeli
 
@@ -22,6 +22,7 @@ Son inceleme: 2026-12-02. Bu belge droc'un neye karşı korunduğunu, incelemede
 1. **Ses bağlantılarında üyelik kontrolü yoktu (yüksek).** Kişisel kimliğinizi bilen biri, örneğin odadan çıkmış eski bir üye, ses bağlantısı açıp hem sesinizi dinleyebilir hem hoparlörünüze ses çaldırabilirdi. Artık yalnızca kanal üyeleri kabul ediliyor; gönderimde ve alımda da ayrıca kontrol var. Test: `a_stranger_can_neither_listen_nor_speak`.
 2. **Kontrol bağlantısında el sıkışma sınırı yoktu (orta).** Bağlantı açıp hiçbir şey göndermeyen biri odayı açanın kaynaklarını tüketebilirdi (DoS). Artık 10 sn zaman aşımı ve en fazla 32 bekleyen bağlantı sınırı var.
 3. **Bağımlılıklarda 34 bilinen açık (RustSec).** Etkilenenler: DNS (hickory), TLS (rustls, webpki), h2, url, tokio, curve25519. Hepsi yamalı sürümlere güncellendi; tarama sonucu 0 açık. Her sürümde tarama otomatik çalışıyor (`.github/workflows/release.yml`).
+4. **Kapanan odanın adresi DHT'de kalıyordu (düşük).** Oda kapanınca adres kaydı yalnızca n0'dan siliniyor, BitTorrent DHT'de saatlerce kalıyordu; odayı sonradan arayan kişi 30 sn bekliyordu. Artık DHT'deki kayıt da boş kayıtla değiştiriliyor.
 
 Daha önceki adımlarda yapılanlar: yeni eklenen her bağımlılığın derleme betiği ağ ve süreç çağrısı açısından denetlendi; arayüzde XSS koruması kuruldu; commit geçmişinde gizli ya da kişisel bilgi olmadığı doğrulandı (yazar e-postası GitHub'ın gizli adresi).
 
